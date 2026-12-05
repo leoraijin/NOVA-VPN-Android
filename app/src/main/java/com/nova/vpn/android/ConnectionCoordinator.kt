@@ -55,6 +55,13 @@ internal class ConnectionCoordinator {
         return true
     }
 
+    /** Completion of a prepared intent may use the latest network epoch for that same intent. */
+    @Synchronized fun acceptIntent(expectedIntent: Long, action: () -> Unit): Ticket? {
+        if (!wanted || expectedIntent != intent) return null
+        action()
+        return ticket()
+    }
+
     @Synchronized fun succeeded(value: Ticket): Boolean {
         if (!current(value)) return false
         failures = 0; refusedListenerChecks = 0; phase = Phase.ACTIVE

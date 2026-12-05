@@ -251,6 +251,7 @@ internal fun SettingsPage(onStartTutorial: () -> Unit, onNotificationSettings: (
             }
         }
         item { EngineSettingsCard() }
+        item { ClaudeWorkCard() }
         item { SettingsTransferCard() }
     }
 }

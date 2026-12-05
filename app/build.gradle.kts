@@ -64,8 +64,8 @@ android {
         applicationId = "com.nova.vpn.android"
         minSdk = 24
         targetSdk = 35
-        versionCode = 92
-        versionName = "0.2.90"
+        versionCode = 93
+        versionName = "0.2.91"
         manifestPlaceholders["novaAppLabel"] = "NOVA VPN"
         buildConfigField("boolean", "REALITY_PREVIEW", "false")
         buildConfigField("boolean", "REALITY_DUAL_SMOKE", realityDualSmoke.toString())
@@ -107,6 +107,13 @@ android {
     }
 
     buildTypes {
+        create("claudepreview") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".claudepreview"
+            versionNameSuffix = "-claude-preview"
+            manifestPlaceholders["novaAppLabel"] = "NOVA VPN · Claude Test"
+            matchingFallbacks += listOf("debug")
+        }
         create("designreview") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".designreview"

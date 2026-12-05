@@ -64,9 +64,11 @@ class NovaVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     private val serviceQueue = NATIVE_QUEUE
     private val serviceIdentity = SERVICE_SEQUENCE.incrementAndGet()
     private val commands = ConnectionCoordinator()
+    private var claudeWorkSession: ClaudeWorkSession? = null
     @Volatile private var sharedUidGuards = emptyList<com.nova.vpn.android.data.SharedUidExitGuard>()
     private data class Configuration(val config: String, val name: String, val engine: VpnEngine, val startId: Int,
-                                     val identity: AppliedConfiguration, val rollbackFor: String? = null, val exits: RouteExitBindings? = null,val commitBinding: RouteCommitBinding?=null,val automatic:Boolean=false,val catalogRetries:Int=0)
+                                     val identity: AppliedConfiguration, val rollbackFor: String? = null, val exits: RouteExitBindings? = null,val commitBinding: RouteCommitBinding?=null,val automatic:Boolean=false,val catalogRetries:Int=0,
+                                     val claude: ClaudeWorkRequest? = null)
     @Volatile private var desiredConfiguration: Configuration? = null
     @Volatile private var appliedConfiguration: Configuration? = null
     private var catalogRefresh:ActiveCatalogRefresh?=null
@@ -157,7 +159,7 @@ class NovaVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             val profileId = desired?.identity?.profileId
             val network = physicalNetwork?.signature
             if (!view.wanted || !view.ready || view.phase == ConnectionCoordinator.Phase.CONNECTING ||
-                desired == null || desired.identity.policy != null || profileId == null || network == null) null
+                desired == null || desired.identity.policy != null || desired.claude != null || profileId == null || network == null) null
             else AutoServerSession(desired.identity.requestId, profileId, network)
         }.also { it.start() }
     }
@@ -193,8 +195,8 @@ class NovaVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             }
             return result
         }
-        // Platform/legacy callers have no preparation token; arrival is their intent.
-        VpnUserRequests.gate.begin()
+        // A confirmation applies only to the current session and must not supersede a START.
+        if (intent?.action != ClaudeWorkCommands.CONFIRM) VpnUserRequests.gate.begin()
         return handleStartCommand(intent, startId)
     }
 
@@ -205,6 +207,13 @@ class NovaVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             if (!commands.view().wanted && !foregroundStarted) finishRejectedStart(startId) else stopTunnel(startId)
             return START_NOT_STICKY
         }
+        if (intent?.action == ClaudeWorkCommands.CONFIRM) {
+            val evidence = intent.getStringExtra(ClaudeWorkCommands.EVIDENCE)
+            if (evidence != null && evidence.length == 36) serviceQueue.execute { claudeWorkSession?.confirm(evidence) }
+            if (!commands.view().wanted) finishRejectedStart(startId)
+            return START_NOT_STICKY
+        }
+        if (ClaudeWorkStore(this).selected() != null) return startClaudeWork(startId)
         fun identifier(key: String) = intent?.getStringExtra(key)?.takeIf { it.length in 1..128 }
         val policy = runCatching { RoutePolicyIdentity.decode(intent?.getStringExtra(VpnUserRequests.EXTRA_POLICY)) }
         val exits = runCatching {
@@ -282,6 +291,80 @@ class NovaVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         return START_NOT_STICKY
     }
 
+    private fun claudeLockdown(): Boolean = ClaudeWorkStore.isAvailable(this) && isAlwaysOn && isLockdownEnabled
+
+    private fun startClaudeWork(startId: Int): Int {
+        val store = ClaudeWorkStore(this)
+        fun reject(message: String): Int {
+            if (commands.view().wanted) stopTunnel(startId) else finishRejectedStart(startId)
+            ClaudeWorkRuntime.publish(ClaudeWorkStatus(ClaudeWorkPhase.UNAVAILABLE, message = message))
+            return START_NOT_STICKY
+        }
+        if (!ClaudeWorkStore.isAvailable(this)) return reject("Откройте NOVA в рабочем профиле Android.")
+        if (physicalMonitor == null || runCatching { startForegroundCompat() }.isFailure)
+            return reject("Не удалось запустить защищённый VPN.")
+        val selected = store.selected() ?: return reject("Выбранный сервер Claude недоступен.")
+        val start = commands.connect {
+            desiredConfiguration = null
+            cancelRecovery()
+            cancelTrafficChecks()
+        }
+        serviceQueue.execute {
+            fun matchesStart() = commands.view().let { it.wanted && it.ticket.intent == start.intent } && store.selected() == selected
+            if (!matchesStart()) return@execute
+            // Stop the previous exit before reading the vault or configuring the next one.
+            runCatching { closeClaudeWork() }.onFailure { closeEngine() }
+            if (activeEngine != null && appliedConfiguration?.claude == null) closeEngine()
+            val profile = runCatching { store.resolve() }.getOrNull()
+            val config = profile?.let { runCatching { ClaudeWorkConfig.build(it, packageName) }.getOrNull() }
+            if (!matchesStart()) return@execute
+            if (profile == null || config == null) {
+                reject("Выбранный сервер Claude недоступен или несовместим.")
+                return@execute
+            }
+            val identity = AppliedConfiguration(java.util.UUID.randomUUID().toString(), profile.id, null, null)
+            val guard = ClaudeWorkRequest(profile.id, RouteExitBindings.profileHash(profile), profile.displayName)
+            val request = Configuration(config, profile.displayName, VpnEngine.SING_BOX, startId, identity, claude = guard)
+            val ticket = commands.acceptIntent(start.intent) {
+                desiredConfiguration = request
+                ClaudeWorkRuntime.publish(ClaudeWorkStatus(ClaudeWorkPhase.WAITING, guard.name, store.history().firstOrNull()))
+            } ?: return@execute
+            if (commands.current(ticket)) enqueueConfiguration(request, ticket, recovery = false)
+            else publishRecovery(ticket, waiting = true)
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun closeClaudeWork() {
+        val current = claudeWorkSession ?: return
+        claudeWorkSession = null
+        current.close()
+    }
+
+    private fun attachClaudeWork(request: ClaudeWorkRequest, ticket: ConnectionCoordinator.Ticket) {
+        val store = ClaudeWorkStore(this)
+        val session = ClaudeWorkSession(request, store, serviceQueue, exitProbeQueue,
+            allowed = { commands.current(ticket) && claudeLockdown() && store.selected() == request.profileId },
+            onState = { state ->
+                if (commands.current(ticket)) {
+                    ClaudeWorkRuntime.publish(state)
+                    if (state.phase == ClaudeWorkPhase.OPEN) VpnRuntime.setTrafficResult(true)
+                    else VpnRuntime.setTrafficChecking()
+                    updateNotification(if (state.phase == ClaudeWorkPhase.OPEN) "Claude · защищённое соединение"
+                        else "Claude · трафик заблокирован")
+                }
+            },
+            onNativeFailure = { failed ->
+                if (claudeWorkSession === failed && commands.current(ticket)) {
+                    closeEngine()
+                    if (claudeLockdown() && store.selected() == request.profileId) retryAfterFailure(ticket)
+                    else stopTunnel(latestStartId)
+                }
+            })
+        claudeWorkSession = session
+        session.start()
+    }
+
     private fun enqueueConfiguration(original: Configuration, ticket: ConnectionCoordinator.Ticket, recovery: Boolean) {
         serviceQueue.execute {
             if (!commands.current(ticket)) return@execute
@@ -312,6 +395,9 @@ class NovaVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                     error("Не выдано разрешение Android на VPN")
                 }
                 VpnDiagnostics.record("vpn_permission_granted")
+                // Revoke the old selector even if the candidate config fails native validation.
+                closeClaudeWork()
+                if (request.claude != null && previous?.claude == null && activeEngine != null) closeEngine(keepTun = true)
                 val engine = request.engine
                 VpnDiagnostics.setEngine(engine == VpnEngine.REALITY_CORE)
                 check(activeEngine == null || activeEngine == engine) { "Перед сменой ядра отключите VPN." }
@@ -337,7 +423,8 @@ class NovaVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 Log.i(TAG, "VPN engine startup stage=$stage")
                 cancelTrafficChecks()
                 var healthPlan = request.identity.policy?.let { MultiExitHealthPlan.prepare(config, requireNotNull(request.exits), it) }
-                val probe = if (healthPlan == null) runCatching { AndroidTrafficProbe.prepare(config) }.getOrNull() else null
+                val probe = if (healthPlan == null && request.claude == null)
+                    runCatching { AndroidTrafficProbe.prepare(config) }.getOrNull() else null
                 var runtimeConfig = healthPlan?.config ?: probe?.config ?: config
                 try {
                     Libbox.checkConfig(runtimeConfig)
@@ -391,6 +478,12 @@ class NovaVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 nativeMutationStarted = true
                 server.startOrReloadService(runtimeConfig, OverrideOptions())
                 nativeReloaded = true
+                // Android exposes lockdown state to the active VPN owner only after TUN establish.
+                // The Claude selector starts on BLOCK, so this check cannot open traffic early.
+                if (request.claude != null) {
+                    stage = "claude-lockdown"
+                    check(claudeLockdown()) { "Системная блокировка рабочего профиля отключена." }
+                }
                 VpnDiagnostics.record("engine_started")
                 startDebugLogStream()
                 if (!commands.accept(ticket) {
@@ -407,6 +500,7 @@ class NovaVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 AutomaticProbePause.settled(request.rollbackFor ?: request.identity.requestId)
                 if (multi != null && commands.current(ticket)) checkManagedExits(multi, runtimeConfig, request, ticket)
                 if (probe != null && commands.current(ticket)) checkSingleExit(probe, runtimeConfig, ticket)
+                if (commands.current(ticket)) request.claude?.let { attachClaudeWork(it, ticket) }
             } catch (error: Throwable) {
                 if (!commands.current(ticket)) {
                     if (nativeMutationStarted) closeEngine(keepTun = commands.view().wanted)
@@ -442,10 +536,11 @@ class NovaVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                         desiredConfiguration=null;VpnRuntime.setFailure("Не удалось подтвердить сохранение маршрутов. Сначала завершите восстановление настроек.")
                         WearStatusSync.publish(this,"error");removeForeground();stopSelfResult(startId)
                     }
-                } else if (!recovery && !nativeMutationStarted && stage == "config-validation" &&
+                } else if (request.claude == null && !recovery && !nativeMutationStarted && stage == "config-validation" &&
                     previous != null && retainUntouchedConfiguration(previous, previousUi, request, ticket)) {
                     return@execute
-                } else if (previous != null && previous.config != request.config && previous.engine == request.engine) {
+                } else if (request.claude == null && previous != null && previous.claude == null &&
+                    previous.config != request.config && previous.engine == request.engine) {
                     closeEngine(keepTun = true)
                     var rollback: ConnectionCoordinator.Ticket? = null
                     commands.accept(ticket) {
@@ -454,7 +549,7 @@ class NovaVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                         VpnDiagnostics.record("configuration_rollback")
                     }
                     rollback?.let { scheduleRecovery(it, 0) }
-                } else if (error is InvalidConfiguration || error is StaleRoutingSnapshot || stage in setOf("vpn-permission", "config-validation")) {
+                } else if (error is InvalidConfiguration || error is StaleRoutingSnapshot || stage in setOf("vpn-permission", "config-validation", "claude-lockdown")) {
                     val failedTicket = commands.terminal(ticket) ?: return@execute
                     closeEngine()
                     commands.acceptTerminal(failedTicket) {
@@ -463,6 +558,10 @@ class NovaVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                         AutomaticProbePause.settled(request.rollbackFor ?: request.identity.requestId)
                         desiredConfiguration = null
                         VpnRuntime.setFailure("Конфигурация или разрешение VPN не прошли проверку. Откройте диагностику.")
+                        if (request.claude != null) ClaudeWorkRuntime.publish(ClaudeWorkStatus(ClaudeWorkPhase.UNAVAILABLE,
+                            request.name, message = if (stage == "claude-lockdown")
+                                "Включите постоянный VPN NOVA и блокировку без VPN в рабочем профиле."
+                            else "Не удалось создать защищённый туннель. Проверьте конфигурацию."))
                         WearStatusSync.publish(this, "error")
                         removeForeground()
                         stopSelfResult(startId)
@@ -506,6 +605,7 @@ class NovaVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 closeEngine()
                 AutomaticProbePause.serviceClosed(serviceIdentity)
                 ownedRuntime {
+                    publishClaudeWorkStopped()
                     if (VpnRuntime.state.value.error == null) {
                         VpnRuntime.setDisconnected()
                         WearStatusSync.publish(this, "disconnected")
@@ -533,6 +633,7 @@ class NovaVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             val published = commands.acceptStopped(stopped) {
                 ownedRuntime {
                     VpnRuntime.setDisconnected()
+                    publishClaudeWorkStopped()
                     WearStatusSync.publish(this, "disconnected")
                     removeForeground()
                 }
@@ -548,6 +649,14 @@ class NovaVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         }
     }
 
+    private fun publishClaudeWorkStopped() {
+        val current = ClaudeWorkRuntime.state.value
+        if (current.phase == ClaudeWorkPhase.OFF) return
+        if (ClaudeWorkStore(this).selected() == null) ClaudeWorkRuntime.publish(ClaudeWorkStatus())
+        else if (current.phase != ClaudeWorkPhase.UNAVAILABLE)
+            ClaudeWorkRuntime.publish(current.copy(phase = ClaudeWorkPhase.WAITING, observed = null, confirmation = null))
+    }
+
     private fun cancelTrafficChecks() {
         probeNotifications.removeCallbacks(publishProbeNotification)
         synchronized(probeLock) {
@@ -559,6 +668,7 @@ class NovaVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     private fun closeEngine(keepTun: Boolean = false) {
+        runCatching { closeClaudeWork() }
         cancelTrafficChecks()
         trafficProbe = null
         realityHealthTask?.cancel(false)
@@ -888,6 +998,11 @@ class NovaVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         // Invalidate immediately; no native calls or synchronous Binder work on CM's callback.
         runCatching { serviceQueue.execute {
             if (physicalNetwork?.signature == snapshot.signature) {
+                if (claudeWorkSession != null) {
+                    runCatching { closeClaudeWork() }.onFailure { closeEngine(keepTun = true) }
+                    ClaudeWorkRuntime.publish(ClaudeWorkRuntime.state.value.copy(
+                        phase = ClaudeWorkPhase.WAITING, observed = null, confirmation = null))
+                }
                 runCatching { setUnderlyingNetworks(snapshot.network?.let { arrayOf(it) }) }
                 interfacePublications.keys.forEach { publishDefaultInterface(it, snapshot.network) }
             }
