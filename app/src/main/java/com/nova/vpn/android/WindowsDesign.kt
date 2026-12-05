@@ -120,6 +120,7 @@ internal fun WindowsHome(profiles: List<ImportedProfile>, selectedId: String, pr
                 }
             }
         }
+        item { ClaudeWorkCard() }
         item { HomeDnsControl() }
         if (error != null || state.warning != null || state.transportNotice != null) item {
             WindowsCard { WindowsRow("Сведения о соединении", error ?: state.warning ?: state.transportNotice, Icons.Outlined.Info) }
@@ -198,7 +199,6 @@ internal fun WindowsSettings(onTutorial: () -> Unit, onNotifications: () -> Unit
         item { WindowsCard { WindowsRow("NOVA для часов", "Открыть GitHub", Icons.Outlined.Watch, { onProduct("https://github.com/leoraijin/NOVA-VPN-WearOS") }) } }
         item { Text("NOVA VPN · ${BuildConfig.VERSION_NAME}", Modifier.padding(vertical = 16.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         item { EngineSettingsCard() }
-        item { ClaudeWorkCard() }
         item { SettingsTransferCard() }
     }
 }

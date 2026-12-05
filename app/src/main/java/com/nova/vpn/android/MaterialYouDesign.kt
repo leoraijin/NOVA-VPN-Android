@@ -130,6 +130,7 @@ internal fun MaterialHome(profiles: List<ImportedProfile>, selectedId: String, p
                 }
             }
         }
+        item { ClaudeWorkCard() }
         item { HomeDnsControl() }
         state.transportNotice?.let { item { MaterialPanel { Text(it, style = MaterialTheme.typography.bodyMedium) } } }
         item {
@@ -226,7 +227,6 @@ internal fun MaterialSettings(onTutorial: () -> Unit, onNotifications: () -> Uni
             }
         }
         item { EngineSettingsCard() }
-        item { ClaudeWorkCard() }
         item { SettingsTransferCard() }
     }
 }

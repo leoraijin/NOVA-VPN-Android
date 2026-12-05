@@ -136,6 +136,7 @@ internal fun OneUIHome(profiles: List<ImportedProfile>, selectedId: String, prof
                 }
             }
         }
+        item { ClaudeWorkCard() }
         item { HomeDnsControl() }
         if (error != null || state.warning != null || state.transportNotice != null || state.connected) item {
             OneUIGroup {
@@ -226,7 +227,6 @@ internal fun OneUISettings(onTutorial: () -> Unit, onNotifications: () -> Unit, 
             Text("Версия ${BuildConfig.VERSION_NAME}", Modifier.fillMaxWidth().padding(20.dp), textAlign = TextAlign.Center, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item { EngineSettingsCard() }
-        item { ClaudeWorkCard() }
         item { SettingsTransferCard() }
     }
 }

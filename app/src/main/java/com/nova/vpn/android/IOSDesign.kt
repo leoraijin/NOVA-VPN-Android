@@ -106,6 +106,7 @@ internal fun HomePage(profiles: List<ImportedProfile>, selectedProfileId: String
                 }, fontSize = 14.sp, color = c.onSurfaceVariant, textAlign = TextAlign.Center)
             }
         }
+        item { ClaudeWorkCard() }
         item { HomeDnsControl() }
         if (!error.isNullOrBlank() || vpnState.warning != null || vpnState.transportNotice != null) item {
             IOSGroup {
@@ -251,7 +252,6 @@ internal fun SettingsPage(onStartTutorial: () -> Unit, onNotificationSettings: (
             }
         }
         item { EngineSettingsCard() }
-        item { ClaudeWorkCard() }
         item { SettingsTransferCard() }
     }
 }

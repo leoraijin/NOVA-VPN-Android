@@ -12,20 +12,21 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.nova.vpn.android.data.ImportedProfile
 import com.nova.vpn.android.data.MultiServerProfileAdapter
@@ -71,56 +72,74 @@ internal fun ClaudeWorkCard() {
         else failure = "Подтвердите разрешение на VPN в рабочем профиле."
     }
 
-    OutlinedCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Режим Claude", style = MaterialTheme.typography.titleMedium)
-            if (!managed) {
-                Text("Откройте NOVA, Claude и браузер в отдельном рабочем профиле Android. Личные приложения сохранят свои маршруты.")
-            } else {
+    fun chooseServer() = perform {
+        choose = withContext(Dispatchers.IO) {
+            ProfileVault(context).load().filter { !it.retiredFromSubscription && MultiServerProfileAdapter.problem(it) == null }
+        }
+    }
+
+    val enabled = selected != null
+    SoftCard {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Режим Claude", style = MaterialTheme.typography.titleMedium)
                 Text(when {
-                    selected == null -> "Выключен"
+                    !managed -> "Доступен в рабочем профиле Android"
+                    !enabled -> "Выключен"
                     status.phase == ClaudeWorkPhase.OPEN -> "Защищённое соединение"
                     status.phase == ClaudeWorkPhase.CONFIRMATION -> "Подтвердите выходной IP · трафик заблокирован"
                     status.phase == ClaudeWorkPhase.UNAVAILABLE -> status.message ?: "Защита недоступна"
                     else -> "Ожидаем защищённый VPN · трафик заблокирован при включённой системной блокировке"
-                })
-                status.profile?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                status.approved?.let { Text("Закреплённый IP · ${it.ip} · ${it.country}") }
-                if (status.observed != null && status.observed != status.approved)
-                    status.observed?.let { Text("Проверенный IP · ${it.ip} · ${it.country}") }
-                TextButton(onClick = {
-                    perform {
-                        val consent = VpnService.prepare(context)
-                        if (consent == null) context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
-                        else allowVpn.launch(consent)
-                    }
-                }, enabled = !busy) { Text("Постоянный VPN и блокировка") }
-                Button(onClick = {
-                    perform {
-                        choose = withContext(Dispatchers.IO) {
-                            ProfileVault(context).load().filter { !it.retiredFromSubscription && MultiServerProfileAdapter.problem(it) == null }
-                        }
-                    }
-                }, enabled = !busy) { Text("Выбрать сервер") }
-                if (selected != null && status.phase != ClaudeWorkPhase.OPEN && status.confirmation == null)
-                    TextButton(onClick = { perform { ClaudeWorkCommands.start(context) } }, enabled = !busy) { Text("Подключить режим") }
-                if (status.confirmation != null) {
-                    Button(onClick = { confirmation = status }, enabled = !busy) { Text("Подтвердить IP") }
-                }
-                if (status.phase == ClaudeWorkPhase.OPEN) {
-                    TextButton(onClick = { perform { openWorkClaude(context, false) } }, enabled = !busy) { Text("Открыть Claude") }
-                    TextButton(onClick = { perform { openWorkClaude(context, true) } }, enabled = !busy) { Text("Открыть claude.ai") }
-                }
-                if (selected != null) TextButton(onClick = {
-                    perform {
+                }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            NovaSwitch(
+                checked = enabled,
+                enabled = managed && !busy,
+                modifier = Modifier.semantics { contentDescription = "Режим Claude" },
+                onCheckedChange = { activate ->
+                    if (activate) chooseServer()
+                    else perform {
                         withContext(Dispatchers.IO) { store.disable() }
                         selected = null
                         VpnUserRequests.stop(context)
                     }
-                }, enabled = !busy) { Text("Выключить режим") }
-            }
-            failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            )
         }
+        if (managed) {
+            if (enabled) {
+                status.profile?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                status.approved?.let { Text("Закреплённый IP · ${it.ip} · ${it.country}") }
+                if (status.observed != null && status.observed != status.approved)
+                    status.observed?.let { Text("Проверенный IP · ${it.ip} · ${it.country}") }
+            }
+            NovaTextButton(onClick = {
+                perform {
+                    val consent = VpnService.prepare(context)
+                    if (consent == null) context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+                    else allowVpn.launch(consent)
+                }
+            }, enabled = !busy) { Text("Постоянный VPN и блокировка") }
+            if (enabled) {
+                NovaTextButton(onClick = ::chooseServer, enabled = !busy) { Text("Сменить сервер") }
+                if (status.phase != ClaudeWorkPhase.OPEN && status.confirmation == null)
+                    NovaTextButton(onClick = { perform { ClaudeWorkCommands.start(context) } }, enabled = !busy) {
+                        Text("Подключить режим")
+                    }
+                if (status.confirmation != null) {
+                    NovaButton(onClick = { confirmation = status }, enabled = !busy) { Text("Подтвердить IP") }
+                }
+                if (status.phase == ClaudeWorkPhase.OPEN) {
+                    NovaTextButton(onClick = { perform { openWorkClaude(context, false) } }, enabled = !busy) { Text("Открыть Claude") }
+                    NovaTextButton(onClick = { perform { openWorkClaude(context, true) } }, enabled = !busy) { Text("Открыть claude.ai") }
+                }
+            }
+        }
+        failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 
     choose?.let { profiles ->

@@ -1556,6 +1556,7 @@ internal fun StandardHomePage(
         Text("Последние события подключения без ключей, адресов сервера и посещённых сайтов.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     } }
+    item { ClaudeWorkCard() }
     if (!error.isNullOrBlank()) item { SoftCard { Text(error, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) } }
     item { SoftCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2080,7 +2081,6 @@ internal fun StandardSettingsPage(
         Text("Отдельный мобильный проект", fontWeight = FontWeight.SemiBold)
         Text("Android-клиент отделён от Windows-версии. VPN телефона и часов работают независимо. Профиль с ключами передаётся на часы только вручную: Серверы → Передать на часы.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     } }
-    item { ClaudeWorkCard() }
     item { SettingsTransferCard() }
 }
 
