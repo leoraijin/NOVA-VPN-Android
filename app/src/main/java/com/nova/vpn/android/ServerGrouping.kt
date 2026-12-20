@@ -2,11 +2,16 @@
 
 package com.nova.vpn.android
 
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -144,11 +149,17 @@ internal fun ServersPage(
             searchIndex?.filter(query, favoritesOnly, ServerSort.valueOf(sortName)) ?: grouped
         }
     }
+    val emptyWindows = profiles.isEmpty() && LocalDesignPreset.current == com.nova.vpn.android.data.DesignStyle.WINDOWS_11
+    var details by rememberSaveable { mutableStateOf(false) }
     var libraryMenuOpen by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = { libraryMenuOpen = true }) { Text("Меню") }
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            if(!emptyWindows) TextButton(onClick=onAdd){Text("Добавить")}
+            if(!emptyWindows) TextButton(onClick={details=!details}){Text(if(details) "Список" else "Подробнее")}
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = { libraryMenuOpen = true }) { Icon(Icons.Rounded.MoreVert,contentDescription="Меню") }
         }
+        if(!details && !emptyWindows) OutlinedTextField(query,{query=it},label={Text("Поиск серверов")},singleLine=true,modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp))
         if (libraryMenuOpen) {
             AlertDialog(
                 onDismissRequest = { libraryMenuOpen = false },
@@ -236,6 +247,32 @@ internal fun ServersPage(
             CompositionLocalProvider(LocalDualServerActions provides dualActions, LocalToggleFavorite provides onToggleFavorite,
                 LocalEditServer provides { profile -> editingProfile = profile; personalName = profile.userSettings.personalName.orEmpty(); editError = null }) {
                 if (visible.isEmpty() && profiles.isNotEmpty()) Text("Ничего не найдено. Измените поиск или сбросьте фильтры.", Modifier.padding(16.dp))
+                else if(mode==ServerGrouping.COUNTRY && !details && visible.isNotEmpty()){
+                    val countries = remember(visible,map){ visible.groupBy { profileGroup(it,mode){name->map?.resolve(name)?.country} }.toSortedMap() }
+                    val overrides=remember(selectedId,query){mutableStateMapOf<String,Boolean>()}
+                    LazyColumn(Modifier.fillMaxSize().padding(horizontal=12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                        countries.forEach { (country,servers) ->
+                            val current=servers.any{it.id==selectedId}
+                            val open=overrides[country] ?: (query.isNotBlank() || current)
+                            item(key="header:"+country){
+
+                                SoftCard(onClick={overrides[country]=!open}){
+                                    Text((if(open)"⌄  " else "›  ")+country+" · "+servers.size,style=MaterialTheme.typography.titleSmall)
+                                }
+                            }
+                            if (open) items(servers,key={"server:"+it.id}) { server ->
+                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                    TextButton(modifier=Modifier.weight(1f),onClick={if(server.id!=selectedId)onSelect(server.id)}){
+                                        Text((if(server.id==selectedId)"✓ " else "")+server.displayName,Modifier.fillMaxWidth(),maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,style=MaterialTheme.typography.bodyMedium)
+                                    }
+                                    IconToggleButton(checked=server.userSettings.favorite,onCheckedChange={onToggleFavorite(server.id)}){
+                                        Text(if(server.userSettings.favorite)"★" else "☆",style=MaterialTheme.typography.titleLarge)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 else UngroupedServersPage(visible, selectedId, vpnState, checks, onCheck, onCancelCheck, onConnect,
                     error, shareStatus, shareProfileId, transferBusy, onAdd, onSelect, onSendToWatch, onDelete)
             }

@@ -222,7 +222,7 @@ internal fun SettingsPage(onStartTutorial: () -> Unit, onNotificationSettings: (
         item {
             IOSSection("ПОДКЛЮЧЕНИЕ") {
                 IOSGroup {
-                    IOSRow(Icons.Rounded.PowerSettingsNew, "Автоподключение", "При открытии приложения", trailing = { NovaSwitch(autoConnect, onAutoConnectChanged) })
+                    IOSRow(Icons.Rounded.PowerSettingsNew, if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f) "Авто-\nподключение" else "Автоподключение", "При открытии приложения", trailing = { NovaSwitch(autoConnect, onAutoConnectChanged) })
                     HorizontalDivider(Modifier.padding(start = 58.dp), color = c.outlineVariant.copy(alpha = .45f))
                     IOSRow(Icons.Rounded.Notifications, "Уведомление VPN", "Скрыть / показать карточку NOVA", onClick = onNotificationSettings)
                     HorizontalDivider(Modifier.padding(start = 58.dp), color = c.outlineVariant.copy(alpha = .45f))

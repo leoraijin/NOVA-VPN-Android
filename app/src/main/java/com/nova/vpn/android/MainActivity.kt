@@ -1948,37 +1948,22 @@ internal fun RoutingPage(
                 publishSettings(cleared.copy(packages = if (enabled) cleared.packages + group else cleared.packages - group))
             }.onFailure { android.widget.Toast.makeText(iconContext, it.message ?: "Не удалось изменить маршрут", android.widget.Toast.LENGTH_LONG).show() }
         }
-        SoftCard {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 64.dp)
-                    .clickable(role = Role.Button) {
-                        setAppRoute(!checked)
-                    },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.size(44.dp)) {
-                    appIcon?.let { bitmap ->
-                        Image(bitmap = bitmap, contentDescription = "Иконка ${app.label}", modifier = Modifier.fillMaxSize())
-                    }
+        var opened by remember(app.packageName){ mutableStateOf(false) }
+        val direct = checked == (settings.mode == AppRoutingMode.EXCLUDE_SELECTED)
+        SoftCard(onClick={opened=true}){
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                appIcon?.let { Image(bitmap=it,contentDescription=null,modifier=Modifier.size(36.dp)) }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)){
+                    Text(app.label,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(app.packageName,fontSize=11.sp,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(app.label, fontWeight = FontWeight.Medium)
-                    Text(app.packageName, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (app.packageName !in settings.customDns.appServers) Switch(
-                    checked = checked,
-                    onCheckedChange = { enabled -> setAppRoute(enabled) }
-                )
+                Text(if(app.packageName in settings.customDns.appServers)"DNS" else if(direct)"Напрямую" else "VPN-1",fontSize=13.sp)
             }
-            if (app.packageName in settings.customDns.appServers) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { setAppRoute(settings.mode == AppRoutingMode.EXCLUDE_SELECTED) }, enabled = !assignmentBusy) { Text("Напрямую") }
-                    TextButton(onClick = { setAppRoute(settings.mode == AppRoutingMode.INCLUDE_SELECTED) }, enabled = !assignmentBusy) { Text("Через VPN") }
-                }
-            }
+        }
+        if(opened) RouteSheet(app.label,{opened=false}){
+            TextButton(enabled=!assignmentBusy,onClick={setAppRoute(settings.mode==AppRoutingMode.EXCLUDE_SELECTED);opened=false}){Text("Напрямую")}
+            TextButton(enabled=!assignmentBusy,onClick={setAppRoute(settings.mode==AppRoutingMode.INCLUDE_SELECTED);opened=false}){Text("Через VPN")}
             AppDnsRouteChip(settings, setOf(app.packageName), assignmentBusy, ::publishSettings)
         }
     }

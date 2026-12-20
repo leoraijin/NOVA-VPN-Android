@@ -40,8 +40,6 @@ import com.nova.vpn.android.data.DesignStyle
 internal fun NovaNavigationBar(content: @Composable RowScope.() -> Unit) {
     val style = LocalDesignPreset.current
     val colors = MaterialTheme.colorScheme
-    val largeFont = LocalConfiguration.current.fontScale > 1.3f
-    val navScroll = rememberScrollState()
     val floating = style == DesignStyle.IOS_LIQUID_GLASS
     val radius = when (style) {
         DesignStyle.IOS_LIQUID_GLASS -> 36.dp
@@ -55,7 +53,7 @@ internal fun NovaNavigationBar(content: @Composable RowScope.() -> Unit) {
             Column {
                 HorizontalDivider(color = colors.outlineVariant)
                 Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
-                    .then(if (largeFont) Modifier.horizontalScroll(navScroll) else Modifier)
+                    
                     .selectableGroup().padding(horizontal = 8.dp, vertical = 8.dp), content = content)
             }
         }
@@ -64,7 +62,7 @@ internal fun NovaNavigationBar(content: @Composable RowScope.() -> Unit) {
     if (style == DesignStyle.ONE_UI) {
         Surface(color = colors.background) {
             Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
-                .then(if (largeFont) Modifier.horizontalScroll(navScroll) else Modifier)
+                
                 .selectableGroup().padding(horizontal = 8.dp, vertical = 10.dp), content = content)
         }
         return
@@ -72,7 +70,7 @@ internal fun NovaNavigationBar(content: @Composable RowScope.() -> Unit) {
     if (style == DesignStyle.MATERIAL_YOU) {
         Surface(color = colors.surfaceContainer) {
             Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
-                .then(if (largeFont) Modifier.horizontalScroll(navScroll) else Modifier)
+                
                 .selectableGroup().padding(horizontal = 4.dp, vertical = 8.dp), content = content)
         }
         return
@@ -89,7 +87,7 @@ internal fun NovaNavigationBar(content: @Composable RowScope.() -> Unit) {
             color = if (style == DesignStyle.IOS_LIQUID_GLASS) Color.Transparent else if (floating) colors.surface.copy(alpha = .94f) else colors.surface,
             shadowElevation = if (style == DesignStyle.IOS_LIQUID_GLASS) 3.dp else if (floating) 8.dp else 0.dp,
             border = BorderStroke(1.dp, colors.outline.copy(alpha = if (floating) .4f else .15f))) {
-            Row(Modifier.fillMaxWidth().then(if (largeFont) Modifier.horizontalScroll(navScroll) else Modifier).selectableGroup()
+            Row(Modifier.fillMaxWidth().selectableGroup()
                 .then(if (floating) Modifier.novaGlass(useContent = true) else Modifier)
                 .padding(6.dp), verticalAlignment = Alignment.CenterVertically, content = content)
         }
@@ -104,12 +102,10 @@ internal fun RowScope.NovaNavigationItem(selected: Boolean, enabled: Boolean, on
     val shape = RoundedCornerShape(if (windows) 4.dp else 28.dp)
     val tint = if (selected) colors.primary else colors.onSurfaceVariant
     val visibleLabel = if (label == "Маршрутизация") "Маршруты" else label
-    val fontScale = LocalConfiguration.current.fontScale
-    val bringIntoView = remember { BringIntoViewRequester() }
-    LaunchedEffect(selected, fontScale) { if (selected && fontScale > 1.3f) bringIntoView.bringIntoView() }
-    val itemModifier = if (fontScale > 1.3f) Modifier.width((104 * fontScale).dp) else Modifier.weight(1f)
+    val itemModifier = Modifier.weight(1f)
+    val caption = with(LocalDensity.current) { (if(LocalConfiguration.current.screenWidthDp < 360) 10.dp else 11.dp).toSp() }
     if (windows) {
-        Box(itemModifier.bringIntoViewRequester(bringIntoView).padding(horizontal = 2.dp).clip(RoundedCornerShape(4.dp))
+        Box(itemModifier.padding(horizontal = 2.dp).clip(RoundedCornerShape(4.dp))
             .background(if (selected) colors.surface else Color.Transparent)
             .selectable(selected, enabled = enabled, role = Role.Tab, onClick = onClick)) {
             Box(Modifier.align(Alignment.CenterStart).width(3.dp).height(20.dp)
@@ -124,17 +120,17 @@ internal fun RowScope.NovaNavigationItem(selected: Boolean, enabled: Boolean, on
                     else -> icon
                 }
                 Icon(glyph, null, Modifier.size(20.dp), tint = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = .38f))
-                Text(visibleLabel, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = .38f))
+                Text(visibleLabel, fontSize = caption, lineHeight = 14.sp, maxLines = 1, color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = .38f))
             }
         }
         return
     }
     if (style == DesignStyle.ONE_UI) {
-        Column(itemModifier.bringIntoViewRequester(bringIntoView).clip(RoundedCornerShape(12.dp))
+        Column(itemModifier.clip(RoundedCornerShape(12.dp))
             .selectable(selected, enabled = enabled, role = Role.Tab, onClick = onClick).heightIn(min = 56.dp).padding(vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Icon(icon, null, Modifier.size(24.dp), tint = if (!enabled) colors.onSurface.copy(alpha = .38f) else if (selected) colors.onSurface else colors.onSurfaceVariant)
-            Text(visibleLabel, fontSize = 12.sp, maxLines = 1,
+            Text(visibleLabel, fontSize = caption, maxLines = 1,
                 fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
                 color = if (selected) colors.onSurface else colors.onSurfaceVariant)
             Box(Modifier.width(20.dp).height(2.dp).background(if (selected) colors.onSurface else Color.Transparent, RoundedCornerShape(1.dp)))
@@ -142,20 +138,20 @@ internal fun RowScope.NovaNavigationItem(selected: Boolean, enabled: Boolean, on
         return
     }
     if (style == DesignStyle.MATERIAL_YOU) {
-        Column(itemModifier.bringIntoViewRequester(bringIntoView).heightIn(min = 64.dp)
+        Column(itemModifier.heightIn(min = 64.dp)
             .selectable(selected, enabled = enabled, role = Role.Tab, onClick = onClick).padding(vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Surface(shape = RoundedCornerShape(18.dp), color = if (selected) colors.secondaryContainer else Color.Transparent) {
                 Icon(icon, null, Modifier.padding(horizontal = 20.dp, vertical = 4.dp).size(24.dp),
                     tint = if (!enabled) colors.onSurface.copy(alpha = .38f) else if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant)
             }
-            Text(visibleLabel, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1,
+            Text(visibleLabel, fontSize = caption, lineHeight = 16.sp, maxLines = 1,
                 fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
                 color = colors.onSurface)
         }
         return
     }
-    Column(itemModifier.bringIntoViewRequester(bringIntoView).heightIn(min = 56.dp).clip(shape)
+    Column(itemModifier.heightIn(min = 56.dp).clip(shape)
         .then(if (selected && style == DesignStyle.IOS_LIQUID_GLASS) Modifier.novaGlassControl(shape) else Modifier)
         .background(if (selected && !windows) { if (style == DesignStyle.IOS_LIQUID_GLASS) colors.primary.copy(alpha = .07f) else colors.primaryContainer } else Color.Transparent)
         .semantics { contentDescription = label }
@@ -170,7 +166,7 @@ internal fun RowScope.NovaNavigationItem(selected: Boolean, enabled: Boolean, on
             else -> icon
         } else icon
         Icon(displayIcon, contentDescription = null, tint = if (enabled) tint else tint.copy(alpha = .38f), modifier = Modifier.size(24.dp))
-        Text(visibleLabel, maxLines = 1, fontSize = 11.sp, lineHeight = 14.sp, color = if (enabled) tint else tint.copy(alpha = .38f))
+        Text(visibleLabel, maxLines = 1, fontSize = caption, lineHeight = 14.sp, color = if (enabled) tint else tint.copy(alpha = .38f))
         if (windows) Box(Modifier.width(18.dp).height(3.dp).background(if (selected) colors.primary else Color.Transparent, RoundedCornerShape(2.dp)))
     }
 }

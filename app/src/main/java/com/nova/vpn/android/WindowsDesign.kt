@@ -37,8 +37,8 @@ internal fun WindowsFrame(title: String, subtitle: String, tutorialTargetIndex: 
         LazyColumn(state = state, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(title, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.SemiBold)
-                    Text(subtitle, fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(title, fontSize = if(androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f) 21.sp else 30.sp, lineHeight = if(androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f) 26.sp else 36.sp, fontWeight = FontWeight.SemiBold)
+                    if (!(androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f)) Text(subtitle, fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             content()
@@ -176,7 +176,7 @@ internal fun WindowsSettings(onTutorial: () -> Unit, onNotifications: () -> Unit
             }
         }
         item { WindowsHeading("Подключение") }
-        item { WindowsCard { WindowsRow("Автоподключение", "При открытии NOVA", Icons.Outlined.PowerSettingsNew, trailing = { NovaSwitch(auto, onAuto) }) } }
+        item { WindowsCard { WindowsRow(if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f) "Авто-\nподключение" else "Автоподключение", "При открытии NOVA", Icons.Outlined.PowerSettingsNew, trailing = { NovaSwitch(auto, onAuto) }) } }
         item { WindowsCard { WindowsRow("Уведомление VPN", "Скрыть / показать карточку NOVA", Icons.Outlined.Notifications, onNotifications) } }
         item { WindowsCard { WindowsRow("Быстрое управление", "Добавить плитку в шторку", Icons.Outlined.Tune, onTile) } }
         error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }

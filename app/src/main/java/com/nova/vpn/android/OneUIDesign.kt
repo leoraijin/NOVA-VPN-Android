@@ -40,7 +40,7 @@ internal fun OneUIFrame(title: String, subtitle: String, tutorialTargetIndex: In
     LaunchedEffect(step, tutorialTargetIndex) { if (step != null) state.scrollToItem(tutorialTargetIndex) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
       // The server filters can leave a short viewport even on a tall phone.
-      val shortWindow = maxHeight < 280.dp
+      val shortWindow = maxHeight < 280.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f || title == "Маршруты"
       Column(Modifier.fillMaxSize()) {
         if (!shortWindow) Crossfade(collapsed, label = "one-ui-header") { small ->
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -196,7 +196,7 @@ internal fun OneUISettings(onTutorial: () -> Unit, onNotifications: () -> Unit, 
         }
         item {
             OneUIGroup {
-                OneUIRow("Автоподключение", "При открытии приложения", Icons.Rounded.PowerSettingsNew, Color(0xFF3478C9), trailing = { NovaSwitch(auto, onAuto) })
+                OneUIRow(if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f) "Авто-\nподключение" else "Автоподключение", "При открытии приложения", Icons.Rounded.PowerSettingsNew, Color(0xFF3478C9), trailing = { NovaSwitch(auto, onAuto) })
                 OneUIDivider()
                 OneUIRow("Уведомление VPN", "Скрыть / показать карточку NOVA", Icons.Rounded.Notifications, Color(0xFFBD7736), onNotifications)
                 OneUIDivider()

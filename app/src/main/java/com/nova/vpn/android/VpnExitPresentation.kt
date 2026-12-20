@@ -38,3 +38,15 @@ internal fun VpnUiState.exitLines(primaryName: String): List<VpnExitLine> {
         VpnExitLine("$label · $name", status(check) + checked, check?.status in setOf(ExitCheckStatus.FAILED, ExitCheckStatus.UNAVAILABLE, ExitCheckStatus.INCOMPATIBLE))
     }
 }
+
+internal fun exitSummary(state:VpnUiState,check:ExitCheckState?,now:Long):String = when {
+    state.recoveryStatus!=null -> "Восстановление"
+    state.connecting -> "Подключение"
+    !state.connected -> "Отключён"
+    check==null -> "Нет проверки"
+    check.status==ExitCheckStatus.FAILED -> "Нет ответа"
+    check.status==ExitCheckStatus.QUEUED || check.status==ExitCheckStatus.CHECKING -> "Проверка"
+    check.status!=ExitCheckStatus.VERIFIED -> "Недоступен"
+    check.checkedAtMillis==null || now-check.checkedAtMillis !in 0L..150000L -> "Нет свежих данных"
+    else -> check.responseMillis?.let{"$it мс"} ?: "Работает"
+}

@@ -10,7 +10,7 @@ class AppPreferencesStore(context: Context) {
         action()
     }
 
-    fun serverGrouping(): String = stored { preferences.getString("server_grouping", "NONE") ?: "NONE" }
+    fun serverGrouping(): String = stored { preferences.getString("server_grouping", "COUNTRY") ?: "NONE" }
     fun setServerGrouping(value: String) = stored {
         check(preferences.edit().putString("server_grouping", value).commit()) { "Не удалось сохранить группировку" }
     }

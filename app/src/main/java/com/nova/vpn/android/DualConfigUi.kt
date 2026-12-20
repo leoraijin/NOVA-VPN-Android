@@ -86,11 +86,24 @@ internal fun DualModeControl(settings: AppRoutingSettings, busy: Boolean, onTogg
             .clickable(onClickLabel = if (expanded) "Свернуть настройки VPN" else "Развернуть настройки VPN") { expanded = !expanded },
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Несколько VPN-конфигов", style = MaterialTheme.typography.titleMedium)
-                Text(if (busy) "Применяются настройки…" else if (multi != null && !multi.secondaryPaused) "Режим включён" else "Режим выключен",
+                Text(if(androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f) "Несколько VPN" else "Несколько VPN-конфигов", style = MaterialTheme.typography.titleMedium)
+                if(!(androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f) || busy || multi==null || multi.secondaryPaused) Text(if (busy) "Применяются настройки…" else if (multi != null && !multi.secondaryPaused) "Режим включён" else "Режим выключен",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null)
+        }
+        if(!expanded && multi!=null && !multi.secondaryPaused){
+            val now by produceState(System.currentTimeMillis(),vpnState.exitChecks){
+                while(true){value=System.currentTimeMillis();kotlinx.coroutines.delay(5000)}
+            }
+            (listOf(1 to multi.defaultProfileId)+multi.slots.toSortedMap().toList()).take(2).forEach { (slot,id) ->
+                val name=profiles.firstOrNull{it.id==id}?.displayName ?: "Не выбран"
+                val check=id?.let{vpnState.exitChecks[it]}
+                Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+                    Text("VPN-$slot · $name",Modifier.weight(1f),maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
+                    Text(exitSummary(vpnState,check,now),style=MaterialTheme.typography.labelMedium)
+                }
+            }
         }
         AnimatedVisibility(expanded) {
             Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
@@ -192,7 +205,7 @@ internal fun DualRoutingPage(settings: AppRoutingSettings, profiles: List<Import
     }
     PageFrame("Маршруты", "Основной VPN и дополнительные конфиги") {
         presetsContent?.let { panel -> item { panel() } }
-        item {
+        if(tab!=1 || multi.secondaryPaused) item {
             Text("Основной VPN · " + (profiles.firstOrNull { it.id == multi.defaultProfileId }?.displayName ?: "Недоступен"))
             multi.slots.forEach { (slot, id) -> Text("VPN-$slot · " + (profiles.firstOrNull { it.id == id }?.displayName ?: "Недоступен")) }
             if (multi.secondaryPaused) Text("Режим выключен. Правила дополнительных VPN сохранены и сейчас идут через основной VPN.")
@@ -246,7 +259,8 @@ internal fun DualRoutingPage(settings: AppRoutingSettings, profiles: List<Import
                     packageRules[name]?.firstOrNull()?.target ?: ServerRouteTarget(ServerRouteKind.DEFAULT)
                 }.distinct()
                 val target = targets.singleOrNull() ?: ServerRouteTarget(ServerRouteKind.BLOCK)
-                SoftCard {
+                var opened by remember(group.key){mutableStateOf(false)}
+                SoftCard(onClick={opened=true}) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         group.members.forEach { app ->
                             key(app.packageName) {
@@ -261,11 +275,24 @@ internal fun DualRoutingPage(settings: AppRoutingSettings, profiles: List<Import
                                                 modifier = Modifier.fillMaxSize())
                                         }
                                     }
-                                    Text(app.label, modifier = Modifier.weight(1f))
+                                    Column(Modifier.weight(1f)){
+                                        Text(app.label,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                        Text(app.packageName,style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    }
+                                    Text(when {
+                                        group.packages.any{it in settings.customDns.appServers}->"DNS"
+                                        targets.size>1->"Разные"
+                                        target.kind==ServerRouteKind.BLOCK->"Блок"
+                                        target.kind==ServerRouteKind.DIRECT->"Напрямую"
+                                        target.kind==ServerRouteKind.PROFILE->multi.slots.entries.firstOrNull{it.value==target.profileId}?.let{"VPN-"+it.key} ?: "Профиль"
+                                        else->"VPN-1"
+                                    },style=MaterialTheme.typography.labelMedium)
                                 }
                             }
                         }
                     }
+                }
+                if(opened) RouteSheet(group.members.joinToString { it.label },{opened=false}){
                     group.unavailableReason?.let {
                         Text(it, color = MaterialTheme.colorScheme.error)
                         if (group.packages.any { name -> name in assignedPackages }) {
@@ -283,16 +310,27 @@ internal fun DualRoutingPage(settings: AppRoutingSettings, profiles: List<Import
                                 onCheckedChange = { enabled ->
                                     val route = if (enabled) ServerRouteTarget(ServerRouteKind.PROFILE, requireNotNull(multi.slots[tab]))
                                         else ServerRouteTarget(ServerRouteKind.DEFAULT)
-                                    saveApps(group.packages, route)
+                                    saveApps(group.packages, route); opened=false
                                 })
                         }
                     } else DualRouteChoices(target, multi, busy || group.unavailableReason != null,
                         dnsSelected = group.packages.any { it in settings.customDns.appServers },
                         dnsChoice = { AppDnsRouteChip(settings, group.packages, busy || group.unavailableReason != null, onDnsChange) }) {
-                        saveApps(group.packages, it)
+                        saveApps(group.packages, it); opened=false
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable internal fun RouteSheet(title:String,close:()->Unit,body:@Composable ()->Unit){
+    ModalBottomSheet(onDismissRequest=close,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+            Text(title,style=MaterialTheme.typography.titleMedium)
+            body()
+            NovaTextButton(onClick=close,modifier=Modifier.fillMaxWidth()){Text("Отмена")}
         }
     }
 }

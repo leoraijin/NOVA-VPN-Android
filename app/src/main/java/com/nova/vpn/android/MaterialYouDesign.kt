@@ -42,8 +42,8 @@ internal fun MaterialFrame(title: String, subtitle: String, tutorialTargetIndex:
     LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(16.dp, 24.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(title, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Normal)
-                Text(subtitle, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(title, fontSize = if(androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f) 21.sp else 32.sp, lineHeight = if(androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f) 26.sp else 38.sp, fontWeight = FontWeight.Normal)
+                if (!(androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f)) Text(subtitle, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         content()
@@ -195,7 +195,7 @@ internal fun MaterialSettings(onTutorial: () -> Unit, onNotifications: () -> Uni
         item {
             MaterialPanel {
                 Text("Подключение", style = MaterialTheme.typography.titleLarge)
-                MaterialActionRow(Icons.Rounded.PowerSettingsNew, "Автоподключение", "При открытии приложения", trailing = { NovaSwitch(autoConnect, onAuto) })
+                MaterialActionRow(Icons.Rounded.PowerSettingsNew, if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f) "Авто-\nподключение" else "Автоподключение", "При открытии приложения", trailing = { NovaSwitch(autoConnect, onAuto) })
                 HorizontalDivider(color = c.outlineVariant)
                 MaterialActionRow(Icons.Rounded.Notifications, "Уведомление VPN", "Скрыть / показать карточку NOVA", onNotifications)
                 MaterialActionRow(Icons.Rounded.Dashboard, "Плитка в шторке", "Быстрое управление VPN", onTile)
