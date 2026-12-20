@@ -1682,7 +1682,7 @@ internal fun StandardServersPage(
         SoftCard(onClick = if (profile.id == selectedId) null else ({ onSelect(profile.id) }), tutorialTarget = TutorialStep.Servers) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(profile.displayName, fontWeight = FontWeight.SemiBold)
+                    Text(flaggedServerName(profile), fontWeight = FontWeight.SemiBold)
                     FavoriteServerButton(profile)
                     Text("${profile.protocol.uppercase()}${if (profile.server.isNotBlank()) " · ${profile.server}:${profile.port}" else ""}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     ServerCheckBadge(checks.results[profile.id], checks.currentId == profile.id)

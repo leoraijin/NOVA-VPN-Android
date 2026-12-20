@@ -317,7 +317,7 @@ internal fun UngroupedServersPage(
             items(profiles, key = { it.id }) { profile ->
                 var expanded by rememberSaveable(profile.id) { mutableStateOf(false) }
                 IOSGroup {
-                    IOSRow(Icons.Rounded.Public, profile.displayName, profile.protocol.uppercase(), onClick = { expanded = !expanded }, trailing = {
+                    IOSRow(Icons.Rounded.Public, flaggedServerName(profile), profile.protocol.uppercase(), onClick = { expanded = !expanded }, trailing = {
                         if (profile.id == selectedId) Icon(Icons.Rounded.CheckCircle, "Выбран", tint = c.primary, modifier = Modifier.size(22.dp))
                         NovaDisclosure(expanded)
                     })

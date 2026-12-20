@@ -257,13 +257,13 @@ internal fun ServersPage(
                             item(key="header:"+country){
 
                                 SoftCard(onClick={overrides[country]=!open}){
-                                    Text((if(open)"⌄  " else "›  ")+country+" · "+servers.size,style=MaterialTheme.typography.titleSmall)
+                                    Text((if(open)"⌄  " else "›  ")+(map?.withFlag(country, country) ?: country)+" · "+servers.size,style=MaterialTheme.typography.titleSmall)
                                 }
                             }
                             if (open) items(servers,key={"server:"+it.id}) { server ->
                                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                                     TextButton(modifier=Modifier.weight(1f),onClick={if(server.id!=selectedId)onSelect(server.id)}){
-                                        Text((if(server.id==selectedId)"✓ " else "")+server.displayName,Modifier.fillMaxWidth(),maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,style=MaterialTheme.typography.bodyMedium)
+                                        Text((if(server.id==selectedId)"✓ " else "")+(map?.withFlag(server.displayName, country) ?: server.displayName),Modifier.fillMaxWidth(),maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,style=MaterialTheme.typography.bodyMedium)
                                     }
                                     IconToggleButton(checked=server.userSettings.favorite,onCheckedChange={onToggleFavorite(server.id)}){
                                         Text(if(server.userSettings.favorite)"★" else "☆",style=MaterialTheme.typography.titleLarge)

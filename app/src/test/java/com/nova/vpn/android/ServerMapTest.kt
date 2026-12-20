@@ -10,6 +10,16 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class ServerMapTest {
+    @Test fun flagLabelsPreserveNamesAndDoNotDuplicateFlags() {
+        val map = data()
+        val germany = map.countries.first { it.code == "DE" }.name
+        assertEquals("🇩🇪 Берлин", map.withFlag("Берлин", germany))
+        assertEquals("🇩🇪 $germany", map.withFlag(germany, germany))
+        assertEquals("Сервер 🇩🇪", map.withFlag("Сервер 🇩🇪", germany))
+        assertEquals("Сервер", map.withFlag("Сервер", null))
+        assertEquals("Сервер", map.withFlag("Сервер", "???"))
+    }
+
     private fun data() = ServerMapData.load(RuntimeEnvironment.getApplication())
 
     @Test fun bundledWorldContainsActualCountryOutlinesAndCities() {

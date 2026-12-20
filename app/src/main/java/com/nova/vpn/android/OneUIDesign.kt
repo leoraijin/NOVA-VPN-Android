@@ -261,7 +261,7 @@ internal fun OneUIServers(profiles: List<ImportedProfile>, selectedId: String, s
                 Row(Modifier.fillMaxWidth().selectable(profile.id == selectedId, role = Role.RadioButton, onClick = { onSelect(profile.id) })
                     .heightIn(min = 76.dp).padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(profile.displayName, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium)
+                        Text(flaggedServerName(profile), fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium)
                         FavoriteServerButton(profile)
                         Text(profile.protocol.uppercase() + if (profile.id == selectedId) " · Выбран" else "", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
                     }

@@ -268,7 +268,7 @@ internal fun MaterialServers(profiles: List<ImportedProfile>, selectedId: String
                 Row(Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = { onSelect(profile.id) }).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(profile.protocol.uppercase(), style = MaterialTheme.typography.labelSmall)
-                        Text(profile.displayName, style = MaterialTheme.typography.titleLarge)
+                        Text(flaggedServerName(profile), style = MaterialTheme.typography.titleLarge)
                         FavoriteServerButton(profile)
                     }
                     RadioButton(selected, null)

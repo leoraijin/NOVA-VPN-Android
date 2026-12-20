@@ -67,7 +67,7 @@ internal fun DualModeControl(settings: AppRoutingSettings, busy: Boolean, onTogg
                 items(visible, key = { it.id }) { profile ->
                     NovaTextButton(enabled = !busy && profile.id != multi?.defaultProfileId && multi?.slots?.none { it.key != slot && it.value == profile.id } == true,
                         onClick = { runCatching { onChange(selectVpnSlot(settings, profile.id, slot)); choosingSlot = null }
-                            .onFailure { slotError = it.message } }) { Text(profile.displayName) }
+                            .onFailure { slotError = it.message } }) { Text(flaggedServerName(profile)) }
                 }
             } }, confirmButton = { NovaTextButton(onClick = { choosingSlot = null }) { Text("Отмена") } })
     }

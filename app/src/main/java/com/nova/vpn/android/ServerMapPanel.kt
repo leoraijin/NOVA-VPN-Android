@@ -65,6 +65,22 @@ private data class MapShape(val country: MapCountry, val path: Path)
 private data class LocatedProfile(val profile: ImportedProfile, val location: ServerLocation)
 private data class MapMarker(val members: List<LocatedProfile>, val selected: LocatedProfile, val screen: Offset)
 
+@Composable
+internal fun flaggedServerName(profile: ImportedProfile): String {
+    val context = LocalContext.current.applicationContext
+    val label = profile.displayName
+    return key(profile.name, label) {
+        produceState(label) {
+            if (ServerMapData.flagCountry(label) == null) {
+                value = withContext(Dispatchers.IO) {
+                    val map = runCatching { ServerMapData.load(context) }.getOrNull()
+                    map?.withFlag(label, map.resolve(profile.name)?.country) ?: label
+                }
+            }
+        }.value
+    }
+}
+
 internal val LocalHomeMap = androidx.compose.runtime.compositionLocalOf<@Composable () -> Unit> { {} }
 
 @Composable
@@ -131,7 +147,7 @@ internal fun HomeServerMap(panel: @Composable () -> Unit) {
         selected?.let { profile ->
             HorizontalDivider(color = colors.outlineVariant)
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(profile.displayName, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                Text(data?.withFlag(profile.displayName, selectedLocation?.country) ?: profile.displayName, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
                 Text(selectedLocation?.label ?: "Локация не указана в названии профиля", fontSize = 12.sp, color = colors.onSurfaceVariant)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(profile.server.ifBlank { profile.protocol.uppercase() }, Modifier.weight(1f), maxLines = 1, fontSize = 12.sp, color = colors.onSurfaceVariant)

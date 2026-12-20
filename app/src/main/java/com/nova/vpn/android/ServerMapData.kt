@@ -24,6 +24,17 @@ internal data class ServerLocation(val country: String, val city: String?, val p
 
 /** Public geographic data only. Resolves profile labels locally; never queries IP geolocation. */
 internal class ServerMapData(val countries: List<MapCountry>, private val cities: List<MapCity>) {
+    fun withFlag(label: String, country: String?): String {
+        if (country == null || flagCountry(label) != null) return label
+        val code = countries.firstOrNull { it.name == country }?.code ?: return label
+        if (code.length != 2 || code.any { it !in 'A'..'Z' }) return label
+        return buildString {
+            code.forEach { appendCodePoint(0x1F1E6 + (it - 'A')) }
+            append(' ')
+            append(label)
+        }
+    }
+
     fun resolve(name: String): ServerLocation? {
         val text = normalize(name)
         val flag = flagCountry(name)

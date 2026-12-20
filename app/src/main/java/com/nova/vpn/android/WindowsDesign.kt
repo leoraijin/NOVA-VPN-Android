@@ -245,7 +245,7 @@ internal fun WindowsServers(profiles: List<ImportedProfile>, selectedId: String,
                     Row(Modifier.weight(1f).selectable(selectedId == profile.id, role = Role.RadioButton, onClick = { onSelect(profile.id) }).heightIn(min = 80.dp).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Dns, null, Modifier.size(22.dp), tint = c.onSurfaceVariant)
                         Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(profile.displayName, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+                            Text(flaggedServerName(profile), fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
                             FavoriteServerButton(profile)
                             Text(profile.protocol.uppercase() + if (selectedId == profile.id) " · Выбран" else "", fontSize = 12.sp, color = c.onSurfaceVariant)
                         }
