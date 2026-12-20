@@ -107,6 +107,7 @@ internal fun HomePage(profiles: List<ImportedProfile>, selectedProfileId: String
             }
         }
         item { ClaudeWorkCard() }
+        item { LocalHomeMap.current.invoke() }
         item { HomeDnsControl() }
         if (!error.isNullOrBlank() || vpnState.warning != null || vpnState.transportNotice != null) item {
             IOSGroup {

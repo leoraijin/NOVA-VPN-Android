@@ -693,6 +693,19 @@ private fun NovaAndroidApp(
     var roleSelectionId by remember { mutableStateOf<String?>(null) }
     var roleSelectionError by remember { mutableStateOf<String?>(null) }
 
+    fun connectSelectedServer() {
+        serverChecks.cancel()
+        val selected = PreparedVpnConfiguration.selectedPrimary(profiles, routingDocument.active.settings, selectedProfileId)
+        if (selected != null) {
+            val request = VpnUserRequests.gate.begin()
+            scope.launch {
+                runCatching { withContext(Dispatchers.Default) { PreparedVpnConfiguration.prepareSelected(context) } }
+                    .onSuccess { requestVpnStart(it, request) }
+                    .onFailure { connectError = "Не удалось подготовить подключение." }
+            }
+        }
+    }
+
     fun selectManualProfile(id: String) {
         if (routingDocument.active.settings.multiServer != null) {
             roleSelectionError = null
@@ -840,6 +853,18 @@ private fun NovaAndroidApp(
                   applyRoutingPreset(active.id, active.settings.copy(customDns = dns), expected = active.settings, onComplete = complete)
               })
           CompositionLocalProvider(LocalDesignPreset provides designPreset, LocalTutorialStep provides tutorialStep,
+              LocalHomeMap provides {
+                  if (profiles.isNotEmpty()) {
+                      HomeServerMap {
+                          ServerMapPanel(
+                              profiles, routingDocument.active.settings.multiServer?.defaultProfileId ?: selectedProfileId,
+                              serverCheckState, vpnState,
+                              { serverChecks.start(profiles, quick = true) }, { serverChecks.cancel() },
+                              ::selectManualProfile, ::connectSelectedServer
+                          )
+                      }
+                  }
+              },
               LocalDnsControl provides DnsControlState(routingDocument.active.settings.customDns.selected?.name ?: "По правилам маршрутизации",
                   !routingPreparing && routingDocument.pending == null && !vpnState.connecting) { showCustomDns = true }) {
             if (showSubscriptions) SubscriptionDialog(onDismiss = { showSubscriptions = false }, onChanged = { profiles = it })
@@ -975,18 +1000,7 @@ private fun NovaAndroidApp(
                               } else profileError = "Не удалось закрепить ручной выбор сервера."
                             },
                             onCancelCheck = { serverChecks.cancel() },
-                            onConnect = {
-                                serverChecks.cancel()
-                                val selected = PreparedVpnConfiguration.selectedPrimary(profiles, routingDocument.active.settings, selectedProfileId)
-                                if (selected != null) {
-                                    val request = VpnUserRequests.gate.begin()
-                                    scope.launch {
-                                    runCatching { withContext(Dispatchers.Default) { PreparedVpnConfiguration.prepareSelected(context) } }
-                                        .onSuccess { requestVpnStart(it, request) }
-                                        .onFailure { connectError = "Не удалось подготовить подключение." }
-                                }
-                                }
-                            },
+                            onConnect = ::connectSelectedServer,
                             error = profileError,
                             shareStatus = profileShareStatus,
                             shareProfileId = profileShareId,
@@ -1548,6 +1562,7 @@ internal fun StandardHomePage(
                 }
             }
         }
+        LocalHomeMap.current.invoke()
         HomeDnsControl()
         Text("NOVA VPN ${BuildConfig.VERSION_NAME}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedButton(onClick = onCopyDiagnostics, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {

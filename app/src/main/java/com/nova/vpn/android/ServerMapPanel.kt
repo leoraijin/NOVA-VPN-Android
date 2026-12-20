@@ -65,6 +65,24 @@ private data class MapShape(val country: MapCountry, val path: Path)
 private data class LocatedProfile(val profile: ImportedProfile, val location: ServerLocation)
 private data class MapMarker(val members: List<LocatedProfile>, val selected: LocatedProfile, val screen: Offset)
 
+internal val LocalHomeMap = androidx.compose.runtime.compositionLocalOf<@Composable () -> Unit> { {} }
+
+@Composable
+internal fun HomeServerMap(panel: @Composable () -> Unit) {
+    var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+            onClick = { expanded = !expanded },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        ) {
+            Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(if (expanded) "Скрыть карту" else "Карта серверов", style = MaterialTheme.typography.bodyLarge)
+        }
+        if (expanded) panel()
+    }
+}
+
 @Composable internal fun ServerMapPanel(
     profiles: List<ImportedProfile>, selectedId: String, checks: ServerCheckState,
     vpnState: VpnUiState, onCheck: () -> Unit, onCancel: () -> Unit,

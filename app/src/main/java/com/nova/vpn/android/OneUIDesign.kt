@@ -137,6 +137,7 @@ internal fun OneUIHome(profiles: List<ImportedProfile>, selectedId: String, prof
             }
         }
         item { ClaudeWorkCard() }
+        item { LocalHomeMap.current.invoke() }
         item { HomeDnsControl() }
         if (error != null || state.warning != null || state.transportNotice != null || state.connected) item {
             OneUIGroup {
