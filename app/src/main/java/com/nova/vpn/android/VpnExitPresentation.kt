@@ -49,7 +49,7 @@ internal fun VpnUiState.exitOverview(now: Long): String {
     val verified = exitChecks.values.count { it.status == ExitCheckStatus.VERIFIED && it.isRecent(now) }
     val failed = exitChecks.values.count { it.status in setOf(ExitCheckStatus.FAILED, ExitCheckStatus.UNAVAILABLE, ExitCheckStatus.INCOMPATIBLE) }
     return when {
-        failed > 0 && verified > 0 -> "Частичный сбой · работают $verified из $total"
+        failed > 0 && verified > 0 -> "Частичный сбой · подтверждено $verified из $total"
         failed > 0 -> "Сбой · недоступно $failed из $total"
         total > 2 -> "Проверено $verified из $total"
         else -> ""

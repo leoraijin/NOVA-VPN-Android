@@ -88,9 +88,11 @@ internal fun MaterialHome(profiles: List<ImportedProfile>, selectedId: String, p
     var choose by rememberSaveable { mutableStateOf(false) }
     var diagnostics by rememberSaveable { mutableStateOf(false) }
     val warning = error ?: state.warning
+    val overview = homeExitOverview(state)
     val headline = when {
         state.recoveryStatus != null -> state.recoveryText().orEmpty()
         warning != null -> "Нужна проверка"
+        overview.isNotEmpty() -> overview.substringBefore(" · ")
         state.trafficChecking -> "Проверяем доступ"
         state.trafficVerified -> "Вы подключены"
         state.connected -> "Туннель включён"
@@ -111,6 +113,7 @@ internal fun MaterialHome(profiles: List<ImportedProfile>, selectedId: String, p
                 Text(when {
                     state.recoveryStatus != null -> "Можно отменить подключение кнопкой ниже."
                     warning != null -> warning
+                    overview.isNotEmpty() -> overview.substringAfter(" · ", "Подробности ниже").replaceFirstChar { it.uppercase() }
                     state.trafficVerified -> "Доступ через VPN подтверждён HTTPS-запросом."
                     state.connected -> "Туннель работает. Доступ через VPN пока не подтверждён."
                     state.connecting -> "Устанавливаем соединение с сервером…"

@@ -24,6 +24,17 @@ import com.nova.vpn.android.data.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+@Composable
+internal fun homeExitOverview(state: VpnUiState): String {
+    val now by produceState(System.currentTimeMillis(), state.exitChecks, state.connected) {
+        while (state.connected && state.exitChecks.isNotEmpty()) {
+            value = System.currentTimeMillis()
+            kotlinx.coroutines.delay(5000)
+        }
+    }
+    return state.exitOverview(now)
+}
+
 internal val LocalHomeExits = staticCompositionLocalOf<@Composable () -> Unit> { {} }
 
 internal fun updateDualSettings(settings: AppRoutingSettings, multi: MultiServerSettings): AppRoutingSettings {
@@ -103,11 +114,6 @@ internal fun DualModeControl(settings: AppRoutingSettings, busy: Boolean, onTogg
         var details by remember(vpnState.appliedConfiguration) { mutableStateOf<Int?>(null) }
         val activeSlots = vpnState.appliedConfiguration?.policy?.vpnSlots.orEmpty()
         fun current(slot: Int) = if (slot == 1) vpnState.appliedConfiguration?.profileId else activeSlots[slot]
-        if (modern && !expanded) {
-            val summary = vpnState.exitOverview(now)
-            if (summary.isNotEmpty()) Text(summary, style = MaterialTheme.typography.labelLarge,
-                color = if (summary.contains("сбой", ignoreCase = true)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-        }
         details?.let { slot ->
             val id = current(slot)
             val line = vpnState.exitLines("Основной сервер", now).firstOrNull { it.profileId == id }
@@ -250,9 +256,30 @@ internal fun DualRoutingPage(settings: AppRoutingSettings, profiles: List<Import
             Text("Правило сайта имеет приоритет над правилом приложения.", style = MaterialTheme.typography.bodySmall)
         }
         item {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (listOf(0 to "Сайты", 1 to "Приложения") + multi.slots.keys.flatMap { slot ->
-                    listOf((20 + slot) to "Сайты через VPN-$slot", slot to "Приложения через VPN-$slot") }).forEach { (i, label) ->
+            val base = listOf(0 to "Сайты", 1 to "Приложения")
+            val additional = multi.slots.keys.flatMap { slot ->
+                listOf((20 + slot) to "Сайты через VPN-$slot", slot to "Приложения через VPN-$slot")
+            }
+            if (LocalDesignPreset.current == DesignStyle.MATERIAL_YOU || LocalDesignPreset.current == DesignStyle.WINDOWS_11) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    base.forEach { (i, label) ->
+                        FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(label) })
+                    }
+                    if (additional.isNotEmpty()) Box {
+                        var open by remember { mutableStateOf(false) }
+                        val active = additional.firstOrNull { it.first == tab }
+                        FilterChip(selected = active != null, onClick = { open = true },
+                            label = { Text(active?.second ?: "Другие VPN") },
+                            trailingIcon = { Icon(Icons.Rounded.ExpandMore, "Выбрать назначение") })
+                        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                            additional.forEach { (i, label) ->
+                                DropdownMenuItem(text = { Text(label) }, onClick = { tab = i; open = false })
+                            }
+                        }
+                    }
+                }
+            } else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (base + additional).forEach { (i, label) ->
                     FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(label) })
                 }
             }

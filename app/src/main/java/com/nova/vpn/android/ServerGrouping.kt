@@ -257,6 +257,14 @@ internal fun ServersPage(
                 else if(mode==ServerGrouping.COUNTRY && !details && visible.isNotEmpty()){
                     val countries = remember(visible,map){ visible.groupBy { profileGroup(it,mode){name->map?.resolve(name)?.country} }.toSortedMap() }
                     val overrides=remember(selectedId,query){mutableStateMapOf<String,Boolean>()}
+                    val modern = LocalDesignPreset.current == com.nova.vpn.android.data.DesignStyle.MATERIAL_YOU ||
+                        LocalDesignPreset.current == com.nova.vpn.android.data.DesignStyle.WINDOWS_11
+                    val now by produceState(System.currentTimeMillis(), vpnState.exitChecks, modern, vpnState.connected) {
+                        while (modern && vpnState.connected && vpnState.exitChecks.isNotEmpty()) {
+                            value = System.currentTimeMillis()
+                            kotlinx.coroutines.delay(5000)
+                        }
+                    }
                     LazyColumn(Modifier.fillMaxSize().padding(horizontal=12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                         countries.forEach { (country,servers) ->
                             val current=servers.any{it.id==selectedId}
@@ -268,7 +276,41 @@ internal fun ServersPage(
                                 }
                             }
                             if (open) items(servers,key={"server:"+it.id}) { server ->
-                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                if (modern) {
+                                    val slot = if (server.id == selectedId) 1 else dualActions?.slots?.entries?.firstOrNull { it.value == server.id }?.key
+                                    val title = map?.withFlag(server.displayName, country) ?: flaggedServerName(server)
+                                    var menu by remember(server.id) { mutableStateOf(false) }
+                                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                                        TextButton(modifier=Modifier.weight(1f), onClick = { if (server.id != selectedId) onSelect(server.id) }) {
+                                            Column(Modifier.fillMaxWidth()) {
+                                                Text(title, maxLines=2, overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis, style=MaterialTheme.typography.bodyMedium)
+                                                val status = when {
+                                                    checks.currentId == server.id -> "Проверка…"
+                                                    slot != null && vpnState.connected -> vpnState.slotSummary(slot, server.id,
+                                                        remember(server) { RouteExitBindings.profileHash(server) }, now)
+                                                    else -> null
+                                                }
+                                                Text(listOfNotNull(slot?.let { "VPN-$it" }, server.protocol.uppercase(), status).joinToString(" · "),
+                                                    style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                        IconToggleButton(checked=server.userSettings.favorite,onCheckedChange={onToggleFavorite(server.id)}) {
+                                            Text(if(server.userSettings.favorite)"★" else "☆",style=MaterialTheme.typography.titleLarge)
+                                        }
+                                        Box {
+                                            IconButton(onClick={menu=true}) { Icon(Icons.Rounded.MoreVert,contentDescription="Действия · $title") }
+                                            DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
+                                                DropdownMenuItem(text={Text("Выбрать сервер")},enabled=dualActions?.busy != true,
+                                                    onClick={menu=false;onSelect(server.id)})
+                                                DropdownMenuItem(text={Text("Изменить название")},onClick={
+                                                    menu=false;editingProfile=server;personalName=server.userSettings.personalName.orEmpty();editError=null
+                                                })
+                                                DropdownMenuItem(text={Text("Удалить сервер")},enabled=!transferBusy,
+                                                    onClick={menu=false;onDelete(server)})
+                                            }
+                                        }
+                                    }
+                                } else Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                                     TextButton(modifier=Modifier.weight(1f),onClick={if(server.id!=selectedId)onSelect(server.id)}){
                                         Text((if(server.id==selectedId)"✓ " else "")+(map?.withFlag(server.displayName, country) ?: server.displayName),Modifier.fillMaxWidth(),maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,style=MaterialTheme.typography.bodyMedium)
                                     }

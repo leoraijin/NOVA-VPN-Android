@@ -39,7 +39,7 @@ class VpnExitPresentationTest {
         assertEquals("Изменён",live.slotSummary(1,"fr","new",1001L))
     }
     @Test fun summaryRequiresCurrentEvidence() {
-        assertEquals("Частичный сбой · работают 1 из 2", state().exitOverview(1001L))
+        assertEquals("Частичный сбой · подтверждено 1 из 2", state().exitOverview(1001L))
         assertEquals("Сбой · недоступно 1 из 2", state().exitOverview(151001L))
         assertEquals("", state().copy(connected = false).exitOverview(1001L))
         assertEquals("", state().copy(recoveryStatus = "waiting_network").exitOverview(1001L))

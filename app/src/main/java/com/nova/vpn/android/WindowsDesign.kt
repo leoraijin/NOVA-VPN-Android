@@ -79,9 +79,11 @@ internal fun WindowsHome(profiles: List<ImportedProfile>, selectedId: String, pr
     val c = MaterialTheme.colorScheme
     var choose by rememberSaveable { mutableStateOf(false) }
     var details by rememberSaveable { mutableStateOf(false) }
+    val overview = homeExitOverview(state)
     val status = when {
         state.recoveryStatus != null -> state.recoveryText().orEmpty()
         error != null || state.warning != null -> "Требуется внимание"
+        overview.isNotEmpty() -> overview.substringBefore(" · ")
         state.trafficChecking -> "Проверка доступа"
         state.trafficVerified -> "Доступ подтверждён"
         state.connected -> "Туннель включён"
@@ -103,6 +105,7 @@ internal fun WindowsHome(profiles: List<ImportedProfile>, selectedId: String, pr
                     }
                     if (state.connecting || state.trafficChecking) LinearProgressIndicator(Modifier.fillMaxWidth(), color = c.primary)
                     Text(when {
+                        overview.isNotEmpty() -> overview.substringAfter(" · ", "Подробности ниже").replaceFirstChar { it.uppercase() }
                         profile == null -> "Добавьте подключение вашего VPN-провайдера."
                         state.trafficVerified -> "Контрольный HTTPS-запрос через VPN выполнен."
                         state.connected -> "Доступ через VPN пока не подтверждён."
