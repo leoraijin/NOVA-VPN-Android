@@ -55,8 +55,8 @@ def lockdown():
     print('PASS: Android Settings enabled always-on + lockdown')
 def sample():
     cmd = (f"cat /proc/uptime; pidof {pkg} || echo absent; "
-           "ip -o link show | grep -E '^[0-9]+: tun[0-9]+:' | wc -l; "
-           f"dumpsys activity services {pkg} | grep -E 'ServiceRecord.*NovaVpnService' | wc -l; "
+           "ls -1 /sys/class/net | grep -E '^tun[0-9]+$' | wc -l; "
+           f"dumpsys activity services | grep -F '{pkg}/' | grep -E 'ServiceRecord.*NovaVpnService' | wc -l; "
            "cat /proc/uptime")
     a,pid,tun,service,b=adb(cmd).splitlines()
     return int(1000*float(a.split()[0])),pid,int(tun),int(service),int(1000*float(b.split()[0]))
@@ -79,10 +79,11 @@ def check_window():
     assert cut<start<end
     pre=[r for r in samples if r[4]<=cut and r[1]==str(pid) and r[2]>0 and r[3]>0]
     span=[r for r in samples if r[4]>=start and r[0]<=end]
+    print('pre samples', [r for r in samples if r[4]<=cut][-10:])
     print('cut ms/PID',cut,pid,'last active',pre[-1:], 'window ms',start,end, 'observations',len(span))
     print('ms, PID, tunCount, serviceRecords, ms',span)
     print('guest elapsed ms, attempt, VPN transport, callbacks observed',marks)
-    assert pre and len(span)>=3 and all(r[1]!=str(pid) and r[2]==0 for r in span)
+    assert pre and cut-pre[-1][4] < 1200 and len(span)>=3 and all(r[1]=="absent" and r[2]==0 and r[3]==0 for r in span)
     assert all(v==0 and cb==0 for _,_,v,cb in marks)
     assert [i for _,i,_,_ in marks]==list(range(16))
     assert max(b[0]-a[0] for a,b in zip(span,span[1:]))<1200
