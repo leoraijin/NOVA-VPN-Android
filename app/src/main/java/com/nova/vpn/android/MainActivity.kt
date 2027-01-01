@@ -909,9 +909,12 @@ private fun NovaAndroidApp(
                         DiagnosticAction.NETWORK_SETTINGS -> runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS)) }
                     }
                 }, onCopy = { content ->
-                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("NOVA VPN diagnostics", content))
-                    Toast.makeText(context, "Отчёт скопирован", Toast.LENGTH_SHORT).show()
+                    val copied = runCatching {
+                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("NOVA VPN diagnostics", content))
+                    }.isSuccess
+                    Toast.makeText(context, if (copied) "Отчёт скопирован" else "Буфер обмена недоступен. Сохраните отчёт в файл.",
+                        Toast.LENGTH_SHORT).show()
                 }, onSave = { content, json ->
                     pendingDiagnosticExport = content
                     if (json) diagnosticJsonSaver.launch("nova-diagnostics.json") else diagnosticTextSaver.launch("nova-diagnostics.txt")
@@ -1794,7 +1797,25 @@ internal fun RoutingPage(
         onModeChanged?.invoke(change, null) ?: publishSettings(change.settings)
     }
     if (settings.multiServer != null) {
-        DualRoutingPage(settings, profiles, apps, assignmentBusy, presetsContent,
+        val modern = materialRouting || windowsRouting
+        var checkingRoute by remember(activeRoutePreview) { mutableStateOf(false) }
+        if (modern && checkingRoute && activeRoutePreview != null) {
+            ActiveRoutePreviewDialog(activeRoutePreview, profiles, apps) { checkingRoute = false }
+        }
+        val routeTools: @Composable () -> Unit = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                presetsContent?.invoke()
+                if (activeRoutePreview != null) {
+                    OutlinedButton(onClick = { checkingRoute = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Проверить маршрут · активный VPN")
+                    }
+                } else {
+                    Text("Расчёт маршрута доступен при подключении с поддержкой проверки правил.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        DualRoutingPage(settings, profiles, apps, assignmentBusy, if (modern) routeTools else presetsContent,
             onDnsChange = ::publishSettings, onChange = { publishSettings(it) })
         return
     }

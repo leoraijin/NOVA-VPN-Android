@@ -115,10 +115,10 @@ internal fun ActiveRoutePreviewDialog(
     val selectedApp = apps.firstOrNull { it.packageName == selectedPackage }
     val packageName = selectedApp?.packageName
     val packageManager = LocalContext.current.packageManager
-    var requestedDestination by remember(packageName) { mutableStateOf<String?>(null) }
-    var result by remember(packageName) { mutableStateOf<ActiveRoutePreview.Result?>(null) }
-    var ownerUnavailable by remember(packageName) { mutableStateOf(false) }
-    LaunchedEffect(requestedDestination, packageName, packageManager) {
+    var requestedDestination by remember(packageName, preview) { mutableStateOf<String?>(null) }
+    var result by remember(packageName, preview) { mutableStateOf<ActiveRoutePreview.Result?>(null) }
+    var ownerUnavailable by remember(packageName, preview) { mutableStateOf(false) }
+    LaunchedEffect(requestedDestination, packageName, packageManager, preview) {
         val requested = requestedDestination ?: return@LaunchedEffect
         val uidPackages = if (packageName == null) emptyList() else withContext(Dispatchers.IO) {
             runCatching {
@@ -138,7 +138,7 @@ internal fun ActiveRoutePreviewDialog(
         title = { Text("Проверить маршрут") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Расчёт по правилам действующего подключения. Для домена результат зависит от его распознавания ядром.")
+                Text("Предварительный расчёт по активным правилам. Фактический маршрут зависит от распознавания домена ядром.")
                 OutlinedTextField(destination, {
                     destination = it
                     requestedDestination = null
@@ -152,7 +152,7 @@ internal fun ActiveRoutePreviewDialog(
                 if (ownerUnavailable)
                     Text("Android не подтвердил состав группы. Расчёт использует неизвестного владельца.")
                 result?.let { decision ->
-                    val name = decision.profileId?.let { id -> profiles.firstOrNull { it.id == id }?.displayName ?: id }
+                    val name = decision.profileId?.let { id -> profiles.firstOrNull { it.id == id }?.displayName ?: "Сервер недоступен" }
                     Text(listOfNotNull(decision.text, name).joinToString(" · "))
                 }
             }
