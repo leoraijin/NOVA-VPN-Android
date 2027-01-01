@@ -52,10 +52,13 @@ def lockdown():
     print('PASS: Android Settings enabled always-on + lockdown')
 def probe(block):
     before=counts.copy()
-    adb("am","start","-W","-n",pkg+".test/com.nova.vpn.android.CrashProbeActivity")
+    phase="2" if block else "1"
+    print("Probe launch",adb("am","start","-W","-n",pkg+".test/com.nova.vpn.android.CrashProbeActivity","--ei","phase",phase)[:250])
     for _ in range(8):
         time.sleep(1)
         v=[n.get('text') for n in tree() if n.get('text','').startswith('attempts=8')]
+        if not v:
+            v=[l[2:] for l in adb('logcat','-d','-v','raw','-s','NovaCrashLab:I').splitlines() if l.startswith(phase+" attempts=8")]
         if v:break
     assert len(v)==1
     time.sleep(.5)
@@ -75,7 +78,13 @@ def instrument(phase):
         assert 'Process crashed' in r.stdout or 'INSTRUMENTATION_FAILED' in r.stdout or 'INSTRUMENTATION_CODE: 0' in r.stdout
     else:
         assert 'Native active process cut restored exact saved app/site/DNS exits PASS' in r.stdout and 'INSTRUMENTATION_CODE: -1' in r.stdout
-probe(False)
+print("Emulated hardware",adb('getprop','ro.hardware'))
+control=False
+try:
+    probe(False)
+    control=True
+except Exception as error:
+    print('HOLD initial independent probe',type(error).__name__)
 locked=False
 try:
     lockdown(); locked=True
@@ -83,10 +92,10 @@ except Exception as error:
     print('HOLD Android lockdown setup',type(error).__name__)
 instrument('cut')
 try:
-    if locked:
+    if locked and control:
         assert adb('settings','get','secure','always_on_vpn_lockdown')=='1'
         probe(True)
         print('PASS post-crash lockdown, independent UID')
 finally:
     instrument('resume')
-assert locked
+assert locked and control

@@ -9,7 +9,7 @@ public class CrashProbeActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         if (!getPackageName().equals("com.nova.vpn.android.usbtest.completionpreview.test")
-                || !android.os.Build.FINGERPRINT.contains("generic") && !android.os.Build.MODEL.contains("sdk")) {
+                || !("ranchu".equals(android.os.Build.HARDWARE) || "goldfish".equals(android.os.Build.HARDWARE))) {
             finish(); return;
         }
         TextView view=new TextView(this); setContentView(view);
@@ -31,7 +31,7 @@ public class CrashProbeActivity extends Activity {
                 android.os.SystemClock.sleep(120);
             }
             String text="attempts=8 tcp="+connections+" udp="+datagrams;
-            runOnUiThread(()->view.setText(text));
+            android.util.Log.i("NovaCrashLab",getIntent().getIntExtra("phase",0)+" "+text); runOnUiThread(()->view.setText(text));
         }).start();
     }
 }
