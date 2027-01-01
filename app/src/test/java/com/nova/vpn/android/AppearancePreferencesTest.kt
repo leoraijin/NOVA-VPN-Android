@@ -16,6 +16,15 @@ class AppearancePreferencesTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
     @Before fun clear() { context.getSharedPreferences("app_preferences", Context.MODE_PRIVATE).edit().clear().commit() }
 
+    @Test fun navigationChangesOnlyInUpdatedStyles() {
+        for (style in DesignStyle.entries) {
+            val adaptive = style == DesignStyle.MATERIAL_YOU || style == DesignStyle.WINDOWS_11
+            assertEquals(RootLayout.Dock, rootLayout(style, 360, 1f))
+            assertEquals(if (adaptive) RootLayout.DoubleRow else RootLayout.Dock, rootLayout(style, 320, 2f))
+            for (width in listOf(600,840)) assertEquals(if (adaptive) RootLayout.Rail else RootLayout.Dock, rootLayout(style,width,1.3f))
+        }
+    }
+
     @Test fun hasExactlyFourStylesAndEightCombinations() {
         assertEquals(4, DesignStyle.entries.size)
         assertEquals(8, DesignStyle.entries.flatMap { s -> ThemeMode.entries.map { Appearance(s, it) } }.distinct().size)

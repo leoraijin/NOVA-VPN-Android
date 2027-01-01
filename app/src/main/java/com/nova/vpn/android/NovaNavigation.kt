@@ -7,6 +7,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.*
@@ -35,6 +36,53 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nova.vpn.android.data.DesignStyle
+
+internal enum class RootLayout { Dock, DoubleRow, Rail }
+
+internal fun rootLayout(style: DesignStyle, width: Int, font: Float): RootLayout = when {
+    style != DesignStyle.MATERIAL_YOU && style != DesignStyle.WINDOWS_11 -> RootLayout.Dock
+    width >= 600 -> RootLayout.Rail
+    width < 4 * (63 * font + 12) + 16 -> RootLayout.DoubleRow
+    else -> RootLayout.Dock
+}
+
+@Composable
+internal fun NovaRootScaffold(count: Int, background: Color,
+    tab: @Composable RowScope.(Int) -> Unit, content: @Composable (PaddingValues) -> Unit) {
+    val style = LocalDesignPreset.current
+    val scale = LocalDensity.current.fontScale
+    val layout = rootLayout(style, LocalConfiguration.current.screenWidthDp, scale)
+    Row(Modifier.fillMaxSize()) {
+        if (layout == RootLayout.Rail) {
+            Surface(color = if (style == DesignStyle.WINDOWS_11) background else MaterialTheme.colorScheme.surfaceContainer) {
+                Column(Modifier.fillMaxHeight().windowInsetsPadding(WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Vertical + WindowInsetsSides.Start))
+                    .width((84 + 42 * scale).dp).verticalScroll(rememberScrollState()).selectableGroup()
+                    .padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    repeat(count) { index -> Row(Modifier.fillMaxWidth()) { tab(index) } }
+                }
+            }
+        }
+        Scaffold(modifier = Modifier.weight(1f), containerColor = background, bottomBar = {
+            when (layout) {
+                RootLayout.Rail -> Unit
+                RootLayout.Dock -> NovaNavigationBar { repeat(count) { tab(it) } }
+                RootLayout.DoubleRow -> Surface(color = if (style == DesignStyle.WINDOWS_11)
+                    background else MaterialTheme.colorScheme.surfaceContainer) {
+                    Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
+                        .selectableGroup().padding(horizontal = 4.dp, vertical = 2.dp)) {
+                        for (index in 0 until count step 2) {
+                            Row(Modifier.fillMaxWidth()) {
+                                tab(index)
+                                if (index + 1 < count) tab(index + 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }, content = content)
+    }
+}
 
 @Composable
 internal fun NovaNavigationBar(content: @Composable RowScope.() -> Unit) {
@@ -103,7 +151,8 @@ internal fun RowScope.NovaNavigationItem(selected: Boolean, enabled: Boolean, on
     val tint = if (selected) colors.primary else colors.onSurfaceVariant
     val visibleLabel = if (label == "Маршрутизация") "Маршруты" else label
     val itemModifier = Modifier.weight(1f)
-    val caption = with(LocalDensity.current) { (if(LocalConfiguration.current.screenWidthDp < 360) 10.dp else 11.dp).toSp() }
+    val adaptive = windows || style == DesignStyle.MATERIAL_YOU
+    val caption = if (adaptive) 12.sp else with(LocalDensity.current) { (if(LocalConfiguration.current.screenWidthDp < 360) 10.dp else 11.dp).toSp() }
     if (windows) {
         Box(itemModifier.padding(horizontal = 2.dp).clip(RoundedCornerShape(4.dp))
             .background(if (selected) colors.surface else Color.Transparent)
@@ -120,7 +169,7 @@ internal fun RowScope.NovaNavigationItem(selected: Boolean, enabled: Boolean, on
                     else -> icon
                 }
                 Icon(glyph, null, Modifier.size(20.dp), tint = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = .38f))
-                Text(visibleLabel, fontSize = caption, lineHeight = 14.sp, maxLines = 1, color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = .38f))
+                Text(visibleLabel, fontSize = caption, lineHeight = 15.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = .38f))
             }
         }
         return
@@ -145,7 +194,7 @@ internal fun RowScope.NovaNavigationItem(selected: Boolean, enabled: Boolean, on
                 Icon(icon, null, Modifier.padding(horizontal = 20.dp, vertical = 4.dp).size(24.dp),
                     tint = if (!enabled) colors.onSurface.copy(alpha = .38f) else if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant)
             }
-            Text(visibleLabel, fontSize = caption, lineHeight = 16.sp, maxLines = 1,
+            Text(visibleLabel, fontSize = caption, lineHeight = 16.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
                 color = colors.onSurface)
         }

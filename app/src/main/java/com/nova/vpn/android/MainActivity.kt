@@ -844,21 +844,14 @@ private fun NovaAndroidApp(
             )
         }
 
-        Scaffold(
-            containerColor = colors.background,
-            bottomBar = {
-                NovaNavigationBar {
-                    Page.entries.forEach { item ->
-                        NovaNavigationItem(
-                            enabled = tutorialStep == null,
-                            selected = page == item,
-                            onClick = { if (tutorialStep == null) page = item },
-                            icon = item.icon, label = item.title
-                        )
-                    }
-                }
-            }
-        ) { insets ->
+        NovaRootScaffold(Page.entries.size, colors.background, tab = { index ->
+            val item = Page.entries[index]
+            NovaNavigationItem(
+                enabled = tutorialStep == null, selected = page == item,
+                onClick = { if (tutorialStep == null) page = item },
+                icon = item.icon, label = item.title
+            )
+        }) { insets ->
           if (showCustomDns) CustomDnsDialog(routingDocument.active.settings.customDns,
               onDismiss = { showCustomDns = false }, onSave = { dns, complete ->
                   val active = routingDocument.active
