@@ -92,16 +92,19 @@ internal fun DualModeControl(settings: AppRoutingSettings, busy: Boolean, onTogg
             }
             Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null)
         }
-        if(!expanded && multi!=null && !multi.secondaryPaused){
-            val now by produceState(System.currentTimeMillis(),vpnState.exitChecks){
+        val now by produceState(System.currentTimeMillis(),vpnState.exitChecks,vpnState.connected){
+            if (vpnState.connected && vpnState.exitChecks.isNotEmpty()) {
                 while(true){value=System.currentTimeMillis();kotlinx.coroutines.delay(5000)}
             }
+        }
+        if(!expanded && multi!=null && !multi.secondaryPaused){
             (listOf(1 to multi.defaultProfileId)+multi.slots.toSortedMap().toList()).take(2).forEach { (slot,id) ->
-                val name=profiles.firstOrNull{it.id==id}?.displayName ?: "Не выбран"
-                val check=id?.let{vpnState.exitChecks[it]}
+                val selected = profiles.firstOrNull { it.id == id }
+                val name = selected?.displayName ?: "Не выбран"
+                val fingerprint = remember(selected) { selected?.let { RouteExitBindings.profileHash(it) } }
                 Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
                     Text("VPN-$slot · $name",Modifier.weight(1f),maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
-                    Text(exitSummary(vpnState,check,now),style=MaterialTheme.typography.labelMedium)
+                    Text(vpnState.slotSummary(slot,id,fingerprint,now),style=MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -115,7 +118,7 @@ internal fun DualModeControl(settings: AppRoutingSettings, busy: Boolean, onTogg
                 }
                 if (vpnState.connected || vpnState.connecting) {
                     val primaryName = profiles.firstOrNull { it.id == vpnState.appliedConfiguration?.profileId }?.displayName ?: "Выбранный сервер"
-                    vpnState.exitLines(primaryName).forEach { line ->
+                    vpnState.exitLines(primaryName,now).forEach { line ->
                         Surface(color = if (line.failed) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
                             shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -6,13 +6,37 @@ class VpnExitPresentationTest {
         appliedConfiguration=AppliedConfiguration("request", "fr"),
         exitNames=mapOf("fr" to "France", "us" to "USA"),
         exitChecks=linkedMapOf("us" to ExitCheckState(ExitCheckStatus.FAILED, "hash"),
-            "fr" to ExitCheckState(ExitCheckStatus.VERIFIED, "hash", 42)))
+            "fr" to ExitCheckState(ExitCheckStatus.VERIFIED, "hash", 42, 1000L)))
     @Test fun rolesUseActivePrimaryNotMapOrder() {
-        val lines=state().exitLines("other")
+        val lines=state().exitLines("other", 1001L)
         assertEquals("Основной VPN · France", lines[0].title)
         assertTrue(lines[0].status.startsWith("Работает"))
         assertEquals("VPN-2 · USA", lines[1].title)
         assertTrue(lines[1].failed)
+    }
+    @Test fun networkChangeDiscardsLatencyAndLateResult() {
+        val checking = ExitHealthReducer.checking(state(),3,"fr","hash")
+        assertNull(checking.exitChecks.getValue("fr").responseMillis)
+        val changed = ExitHealthReducer.invalidateNetwork(checking)
+        assertFalse(changed.trafficVerified)
+        assertEquals(changed, ExitHealthReducer.result(changed,3,"fr","hash",true,42,1100L))
+        assertTrue(changed.exitLines("x",1100L).none { it.status.contains("мс") })
+    }
+    @Test fun staleChecksAgreeAcrossHomeAndNotification() {
+        val current=state()
+        for (now in listOf(999L,151001L)) {
+            val label=exitSummary(current,current.exitChecks["fr"],now)
+            assertEquals("Нет свежих данных",label)
+            assertTrue(current.exitLines("x",now).first().status.startsWith(label))
+        }
+    }
+    @Test fun pendingChoiceDoesNotBorrowTheActiveExitStatus() {
+        val policy = RoutePolicyIdentity(4, setOf("fr","us"), slots=mapOf(2 to "us"))
+        val live = state().copy(appliedConfiguration=AppliedConfiguration("r","fr",policy=policy))
+        assertEquals("42 мс",live.slotSummary(1,"fr","hash",1001L))
+        assertEquals("Нет ответа",live.slotSummary(2,"us","hash",1001L))
+        assertEquals("Не применён",live.slotSummary(2,"fr","hash",1001L))
+        assertEquals("Изменён",live.slotSummary(1,"fr","new",1001L))
     }
     @Test fun recoveryNeverShowsOldSuccess() {
         assertTrue(state().copy(recoveryStatus="waiting_network").exitLines("x").all { it.status=="Ожидаем сеть" })

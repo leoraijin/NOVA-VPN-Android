@@ -2,7 +2,10 @@ package com.nova.vpn.android
 
 internal data class VpnExitLine(val title: String, val status: String, val failed: Boolean = false)
 private val exitCheckClock = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
-internal fun VpnUiState.exitLines(primaryName: String): List<VpnExitLine> {
+private fun ExitCheckState.isRecent(now: Long) =
+    checkedAtMillis != null && checkedAtMillis > 0 && now - checkedAtMillis in 0L..150000L
+
+internal fun VpnUiState.exitLines(primaryName: String, now: Long = System.currentTimeMillis()): List<VpnExitLine> {
     val primary = appliedConfiguration?.profileId
     val ids = (listOfNotNull(primary) + exitChecks.keys + exitNames.keys).distinct()
     fun status(check: ExitCheckState?): String = when {
@@ -15,6 +18,7 @@ internal fun VpnUiState.exitLines(primaryName: String): List<VpnExitLine> {
             trafficCheckFailed -> "Нет ответа на HTTPS-проверку"
             else -> "Трафик ещё не проверен"
         }
+        check.status == ExitCheckStatus.VERIFIED && !check.isRecent(now) -> "Нет свежих данных"
         else -> when(check.status) {
             ExitCheckStatus.QUEUED -> "Ожидает проверки"
             ExitCheckStatus.CHECKING -> "Проверяется"
@@ -39,6 +43,16 @@ internal fun VpnUiState.exitLines(primaryName: String): List<VpnExitLine> {
     }
 }
 
+internal fun VpnUiState.slotSummary(slot: Int, selectedId: String?, fingerprint: String?, now: Long): String {
+    val check = selectedId?.let(exitChecks::get)
+    if (!connected || connecting || recoveryStatus != null) return exitSummary(this, check, now)
+    val activeId = if (slot == 1) appliedConfiguration?.profileId else appliedConfiguration?.policy?.vpnSlots?.get(slot)
+    if (activeId == null || activeId != selectedId) return "Не применён"
+    if (fingerprint == null) return "Недоступен"
+    if (check?.profileSha256 != null && check.profileSha256 != fingerprint) return "Изменён"
+    return exitSummary(this, check, now)
+}
+
 internal fun exitSummary(state:VpnUiState,check:ExitCheckState?,now:Long):String = when {
     state.recoveryStatus!=null -> "Восстановление"
     state.connecting -> "Подключение"
@@ -47,6 +61,6 @@ internal fun exitSummary(state:VpnUiState,check:ExitCheckState?,now:Long):String
     check.status==ExitCheckStatus.FAILED -> "Нет ответа"
     check.status==ExitCheckStatus.QUEUED || check.status==ExitCheckStatus.CHECKING -> "Проверка"
     check.status!=ExitCheckStatus.VERIFIED -> "Недоступен"
-    check.checkedAtMillis==null || now-check.checkedAtMillis !in 0L..150000L -> "Нет свежих данных"
+    !check.isRecent(now) -> "Нет свежих данных"
     else -> check.responseMillis?.let{"$it мс"} ?: "Работает"
 }

@@ -47,6 +47,7 @@ object VpnRuntime {
         recoveryAttempt = attempt, sessionRevision = mutableState.value.sessionRevision,
         appliedConfiguration = mutableState.value.appliedConfiguration,
         exitNames = mutableState.value.exitNames))
+    @Synchronized internal fun invalidateNetwork() = publish(ExitHealthReducer.invalidateNetwork(mutableState.value))
     @Synchronized fun setTrafficChecking() { if (mutableState.value.connected && mutableState.value.exitChecks.isEmpty()) publish(mutableState.value.copy(trafficChecking = true, trafficVerified = false, trafficCheckFailed = false, warning = null)) }
     @Synchronized fun setTrafficResult(success: Boolean) {
         val current = mutableState.value

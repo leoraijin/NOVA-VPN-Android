@@ -693,15 +693,27 @@ private fun NovaAndroidApp(
     var roleSelectionId by remember { mutableStateOf<String?>(null) }
     var roleSelectionError by remember { mutableStateOf<String?>(null) }
 
+    var preparingConnection by remember { mutableStateOf(false) }
     fun connectSelectedServer() {
+        if (preparingConnection || pendingVpnRequest != null || VpnRuntime.state.value.connecting) return
         serverChecks.cancel()
         val selected = PreparedVpnConfiguration.selectedPrimary(profiles, routingDocument.active.settings, selectedProfileId)
         if (selected != null) {
             val request = VpnUserRequests.gate.begin()
+            preparingConnection = true
             scope.launch {
-                runCatching { withContext(Dispatchers.Default) { PreparedVpnConfiguration.prepareSelected(context) } }
-                    .onSuccess { requestVpnStart(it, request) }
-                    .onFailure { connectError = "Не удалось подготовить подключение." }
+                try {
+                    val prepared = withContext(Dispatchers.Default) { PreparedVpnConfiguration.prepareSelected(context) }
+                    requestVpnStart(prepared, request)
+                    // Keep the initiating tap locked until the asynchronous service dispatch settles.
+                    kotlinx.coroutines.delay(500)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    connectError = "Не удалось подготовить подключение."
+                } finally {
+                    preparingConnection = false
+                }
             }
         }
     }

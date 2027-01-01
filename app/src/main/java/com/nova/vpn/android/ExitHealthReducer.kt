@@ -4,6 +4,20 @@ package com.nova.vpn.android
 enum class ExitCheckStatus { QUEUED, CHECKING, VERIFIED, FAILED, UNAVAILABLE, UNSUPPORTED, INCOMPATIBLE }
 data class ExitCheckState(val status: ExitCheckStatus,val profileSha256: String? = null,val responseMillis: Int? = null, val checkedAtMillis: Long? = null)
 internal object ExitHealthReducer {
+    // ConnectionCoordinator accepts commands only for the current network ticket.
+    // Invalidate outstanding checks before the asynchronous recovery queue can run.
+    fun invalidateNetwork(state: VpnUiState): VpnUiState {
+        if (!state.connected) return state
+        val checks = state.exitChecks.mapValues { (_, check) ->
+            when (check.status) {
+                ExitCheckStatus.UNAVAILABLE, ExitCheckStatus.UNSUPPORTED, ExitCheckStatus.INCOMPATIBLE -> check
+                else -> ExitCheckState(ExitCheckStatus.QUEUED, check.profileSha256)
+            }
+        }
+        return state.copy(exitChecks = checks, trafficVerified = false, trafficCheckFailed = false,
+            trafficChecking = checks.values.any { it.status == ExitCheckStatus.QUEUED })
+    }
+
     private fun aggregate(state: VpnUiState,checks: Map<String,ExitCheckState>): VpnUiState {
         val verified=checks.isNotEmpty()&&checks.values.all { it.status==ExitCheckStatus.VERIFIED }
         return state.copy(exitChecks=java.util.Collections.unmodifiableMap(LinkedHashMap(checks)),
@@ -21,7 +35,7 @@ internal object ExitHealthReducer {
     fun checking(state: VpnUiState,revision: Long,id: String,fingerprint: String): VpnUiState {
         val before=state.exitChecks[id]?:return state
         if(!state.connected||state.recoveryStatus!=null||state.sessionRevision!=revision||before.profileSha256!=fingerprint||before.status !in setOf(ExitCheckStatus.QUEUED, ExitCheckStatus.VERIFIED, ExitCheckStatus.FAILED))return state
-        return aggregate(state,state.exitChecks+(id to before.copy(status=ExitCheckStatus.CHECKING)))
+        return aggregate(state,state.exitChecks+(id to before.copy(status=ExitCheckStatus.CHECKING, responseMillis=null, checkedAtMillis=null)))
     }
     fun result(state: VpnUiState,revision: Long,id: String,fingerprint: String,success: Boolean,millis: Int?, checkedAtMillis: Long? = null): VpnUiState {
         val before=state.exitChecks[id]?:return state

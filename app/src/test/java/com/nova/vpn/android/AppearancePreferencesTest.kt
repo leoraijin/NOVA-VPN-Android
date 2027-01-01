@@ -58,7 +58,7 @@ class AppearancePreferencesTest {
         store.setUpdateChecksEnabled(false)
         store.dismissTutorial()
         DesignStyle.entries.forEach { style -> ThemeMode.entries.forEach { mode ->
-            val expected = Appearance(style, mode)
+            val expected = Appearance(style, mode, materialHue = 187f, glassFrost = .4f)
             store.setAppearance(expected)
             val reopened = AppPreferencesStore(context)
             assertEquals(expected, reopened.appearance(mode != ThemeMode.DARK))

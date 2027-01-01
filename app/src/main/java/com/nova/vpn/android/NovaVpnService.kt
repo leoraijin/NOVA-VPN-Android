@@ -994,7 +994,10 @@ class NovaVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         physicalNetwork = snapshot
         val ticket = commands.networkChanged(snapshot.signature, snapshot.network != null) ?: return
         VpnDiagnostics.networkChanged()
-        commands.accept(ticket, requireNetwork = false) { cancelRecovery() }
+        commands.accept(ticket, requireNetwork = false) {
+            VpnRuntime.invalidateNetwork()
+            cancelRecovery()
+        }
         // Invalidate immediately; no native calls or synchronous Binder work on CM's callback.
         runCatching { serviceQueue.execute {
             if (physicalNetwork?.signature == snapshot.signature) {
