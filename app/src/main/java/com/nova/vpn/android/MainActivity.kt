@@ -156,7 +156,34 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+// Memory only. Never put shared credentials into a SavedStateHandle or a Bundle.
+internal class ImportInbox : androidx.lifecycle.ViewModel() {
+    val waiting = androidx.compose.runtime.mutableStateListOf<String>()
+    val draft = mutableStateOf("")
+    val visible = mutableStateOf(false)
+    var received by mutableStateOf(false)
+    fun offer(value: String): Boolean {
+        if (value.isBlank()) return false
+        if (waiting.size >= 8) return false
+        received = true
+        waiting.add(value)
+        return true
+    }
+    fun presentIfIdle(busy: Boolean): Boolean {
+        if (busy || visible.value || waiting.isEmpty()) return false
+        draft.value = waiting.removeAt(0)
+        visible.value = true
+        return true
+    }
+}
+
 class MainActivity : ComponentActivity() {
+    private val inbox by lazy { androidx.lifecycle.ViewModelProvider(this)[ImportInbox::class.java] }
+    private fun receiveShare(source: Intent) {
+        val text = source.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() ?: return
+        source.removeExtra(Intent.EXTRA_TEXT)
+        if (!inbox.offer(text)) Toast.makeText(this, "Не удалось принять текст. Завершите текущий импорт и отправьте ещё раз.", Toast.LENGTH_LONG).show()
+    }
     private var tileConnectRequested by mutableStateOf(false)
     private var tileRequestToken by mutableStateOf<String?>(null)
     private val profileVault by lazy(LazyThreadSafetyMode.NONE) { ProfileVault(applicationContext) }
@@ -181,12 +208,12 @@ class MainActivity : ComponentActivity() {
         VpnRuntime.attach(applicationContext)
         tileConnectRequested = com.nova.vpn.android.data.RestoreRecoveryState.problem.value == null && intent?.action == NovaVpnTileService.ACTION_CONNECT_FROM_TILE
         if (tileConnectRequested) tileRequestToken = intent?.getStringExtra(VpnUserRequests.EXTRA_REQUEST) ?: VpnUserRequests.gate.begin()
-        val sharedText = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+        if (savedInstanceState == null) receiveShare(intent)
         setContent {
             val recoveryProblem by com.nova.vpn.android.data.RestoreRecoveryState.problem.collectAsStateWithLifecycle()
             if (recoveryProblem != null) RestoreRecoveryScreen(this, recoveryProblem!!)
             else NovaAndroidApp(
-                profileVault, appRoutingStore, appPreferencesStore, selectedProfileStore, sharedText,
+                profileVault, appRoutingStore, appPreferencesStore, selectedProfileStore, inbox,
                 tileConnectRequested = tileConnectRequested,
                 tileRequestToken = tileRequestToken,
                 onTileConnectHandled = { tileConnectRequested = false }
@@ -197,6 +224,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        receiveShare(intent)
         if (com.nova.vpn.android.data.RestoreRecoveryState.problem.value != null) {
             tileConnectRequested = false
             return
@@ -276,7 +304,7 @@ private fun NovaAndroidApp(
     routingStore: AppRoutingStore,
     preferencesStore: AppPreferencesStore,
     selectedProfileStore: SelectedProfileStore,
-    sharedText: String?,
+    inbox: ImportInbox,
     tileConnectRequested: Boolean,
     tileRequestToken: String?,
     onTileConnectHandled: () -> Unit
@@ -318,8 +346,8 @@ private fun NovaAndroidApp(
     var profilesLoaded by remember { mutableStateOf(false) }
     var tileConnectFlow by remember { mutableStateOf(false) }
     var selectedProfileId by remember { mutableStateOf("") }
-    var showImport by rememberSaveable { mutableStateOf(false) }
-    var importText by remember { mutableStateOf("") }
+    var showImport by inbox.visible
+    var importText by inbox.draft
     var review by remember { mutableStateOf<Pair<ImportSummary,kotlinx.coroutines.CompletableDeferred<Boolean>>?>(null) }
     var readingImport by remember { mutableStateOf<Job?>(null) }
     var savingImport by remember { mutableStateOf(false) }
@@ -331,7 +359,7 @@ private fun NovaAndroidApp(
         showImport = false
         importText = ""
     }
-    var sendSubscriptionDeviceId by rememberSaveable { mutableStateOf(false) }
+    var sendSubscriptionDeviceId by remember { mutableStateOf(false) }
     var importError by remember { mutableStateOf<String?>(null) }
     var profileError by remember { mutableStateOf<String?>(null) }
     var profileShareStatus by remember { mutableStateOf<String?>(null) }
@@ -466,6 +494,7 @@ private fun NovaAndroidApp(
                 }
                 importing = false
                 fileContents.onSuccess { contents ->
+                    sendSubscriptionDeviceId = false
                     importText = contents
                     importError = null
                     showImport = true
@@ -477,7 +506,7 @@ private fun NovaAndroidApp(
         }
     }
     fun launchQrScanner() {
-        showImport = false
+        // Reserve the editor until the scanner returns.
         val scannerOptions = com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions.Builder()
             .setBarcodeFormats(com.google.mlkit.vision.barcode.common.Barcode.FORMAT_QR_CODE)
             .enableAutoZoom()
@@ -490,6 +519,7 @@ private fun NovaAndroidApp(
                     if (payload.isNullOrBlank()) {
                         importError = "В QR-коде не найден текст конфигурации."
                     } else {
+                        sendSubscriptionDeviceId = false
                         importText = payload
                         importError = null
                     }
@@ -530,7 +560,7 @@ private fun NovaAndroidApp(
                 vpnConsentLauncher.launch(consent)
             } else VpnUserRequests.start(context, prepared, request)
         }.onFailure { error ->
-            connectError = error.message ?: "Не удалось запустить VPN."
+            connectError = "Не удалось запустить VPN."
         }
     }
 
@@ -549,10 +579,10 @@ private fun NovaAndroidApp(
                 runCatching { VpnUserRequests.start(context, prepared, request) }
                     .onSuccess { connectError = null }
                     .onFailure { error ->
-                        connectError = error.message ?: "Не удалось применить параметры к VPN."
+                        connectError = "Не удалось применить параметры к VPN."
                     }
             }.onFailure { error ->
-                connectError = error.message ?: "Не удалось подготовить параметры VPN."
+                connectError = "Не удалось подготовить параметры VPN."
             }
         }
     }
@@ -717,11 +747,10 @@ private fun NovaAndroidApp(
         updatePrompt = null
     }
 
-    LaunchedEffect(sharedText) {
-        if (!sharedText.isNullOrBlank() && !importing) {
-            importText = sharedText
+    LaunchedEffect(inbox.waiting.size, showImport, importing) {
+        if (inbox.presentIfIdle(importing)) {
+            sendSubscriptionDeviceId = false
             importError = null
-            showImport = true
         }
     }
 
@@ -752,7 +781,7 @@ private fun NovaAndroidApp(
                 applyRoutingPreset(routingDocument.activeId, next.copy(multiServer = multi,
                     history = MultiServerRoutingHistory(next.history?.single, multi)), expected = baseline)
             }
-        }.onFailure { connectError = it.message ?: "Не удалось переключить режим" }
+        }.onFailure { connectError = "Не удалось переключить режим" }
     }
 
     var roleSelectionId by remember { mutableStateOf<String?>(null) }
@@ -825,10 +854,10 @@ private fun NovaAndroidApp(
         runCatching {
             withContext(Dispatchers.Default) { PreparedVpnConfiguration.prepareSelected(context) }
         }.onSuccess { config -> requestVpnStart(config, request) }
-            .onFailure { error -> connectError = error.message ?: "Не удалось подготовить конфигурацию VPN." }
+            .onFailure { error -> connectError = "Не удалось подготовить конфигурацию VPN." }
     }
-    LaunchedEffect(profiles, selectedProfileId, routingDocument.active.settings.multiServer?.defaultProfileId, autoConnect, sharedText) {
-        if (tileConnectFlow || autoConnectAttempted || !autoConnect || !sharedText.isNullOrBlank()) return@LaunchedEffect
+    LaunchedEffect(profiles, selectedProfileId, routingDocument.active.settings.multiServer?.defaultProfileId, autoConnect, inbox.received) {
+        if (tileConnectFlow || autoConnectAttempted || !autoConnect || inbox.received) return@LaunchedEffect
         if (PreparedVpnConfiguration.selectedPrimary(profiles, routingDocument.active.settings, selectedProfileId) == null) return@LaunchedEffect
         autoConnectAttempted = true
         if (vpnState.connected || vpnState.connecting) return@LaunchedEffect
@@ -838,7 +867,7 @@ private fun NovaAndroidApp(
                 PreparedVpnConfiguration.prepareSelected(context)
             }
         }.onSuccess { config -> requestVpnStart(config, request) }
-            .onFailure { error -> connectError = error.message ?: "Не удалось подготовить автоподключение." }
+            .onFailure { error -> connectError = "Не удалось подготовить автоподключение." }
     }
     LaunchedEffect(page, routingStore) {
         if (page != Page.Routing || appsLoaded) return@LaunchedEffect
@@ -884,7 +913,7 @@ private fun NovaAndroidApp(
                     val next = selectVpnSlot(baseline, id, slot)
                     applyRoutingPreset(routingDocument.activeId, next, expected = baseline)
                     roleSelectionId = null
-                }.onFailure { roleSelectionError = it.message ?: "Не удалось выбрать конфиг" }
+                }.onFailure { roleSelectionError = "Не удалось выбрать конфиг" }
             }
             AlertDialog(
                 onDismissRequest = { roleSelectionId = null },
@@ -1038,7 +1067,7 @@ private fun NovaAndroidApp(
                                     serverChecks.cancel()
                                     runCatching {
                                         VpnUserRequests.stop(context)
-                                    }.onFailure { connectError = it.message ?: "Не удалось отключить VPN" }
+                                    }.onFailure { connectError = "Не удалось отключить VPN" }
                                 } else {
                                     val selected = PreparedVpnConfiguration.selectedPrimary(profiles, routingDocument.active.settings, selectedProfileId)
                                     if (selected == null) {
@@ -1078,7 +1107,7 @@ private fun NovaAndroidApp(
                             shareStatus = profileShareStatus,
                             shareProfileId = profileShareId,
                             transferBusy = profileTransferBusy,
-                            onAdd = { importError = null; importText = ""; showImport = true },
+                            onAdd = { sendSubscriptionDeviceId = false; importError = null; importText = ""; showImport = true },
                             onOpenSubscriptions = { showSubscriptions = true },
                             dualActions = routingDocument.active.settings.multiServer?.let { multi ->
                                 DualServerActions(multi.defaultProfileId, multi.secondaryProfileId,
@@ -1089,7 +1118,7 @@ private fun NovaAndroidApp(
                                         require(MultiServerProfileAdapter.problem(profile) == null) { "Этот конфиг не поддерживает режим нескольких VPN" }
                                         val next = selectVpnSlot(baseline, id, slot)
                                         applyRoutingPreset(routingDocument.activeId, next, expected = baseline)
-                                    }.onFailure { profileError = it.message ?: "Не удалось выбрать конфиг" }
+                                    }.onFailure { profileError = "Не удалось выбрать конфиг" }
                                 }
                             },
                             onSelect = {selectManualProfile(it)},
@@ -1104,7 +1133,7 @@ private fun NovaAndroidApp(
                                             profileShareStatus = message ?: "Профиль сохранён на часах. Можно подключить VPN часов независимо от телефона."
                                         }
                                     }
-                                    .onFailure { profileTransferBusy = false; profileShareStatus = it.message ?: "Не удалось подготовить профиль для часов." }
+                                    .onFailure { profileTransferBusy = false; profileShareStatus = "Не удалось подготовить профиль для часов." }
                             },
                             onDelete = { profileToDelete = it; profileError = null },
                             onDeleteAll = { showDeleteAll = true; profileError = null },
@@ -1241,7 +1270,7 @@ private fun NovaAndroidApp(
         } else if (showImport) {
             AlertDialog(
                 onDismissRequest = { cancelImport() },
-                title = { Text("Добавить конфигурацию") },
+                title = { Text(if (inbox.waiting.isEmpty()) "Добавить конфигурацию" else "Добавить конфигурацию · в очереди ${inbox.waiting.size}") },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(if (LocalDesignPreset.current == DesignStyle.IOS_LIQUID_GLASS || LocalDesignPreset.current == DesignStyle.MATERIAL_YOU || LocalDesignPreset.current == DesignStyle.ONE_UI || LocalDesignPreset.current == DesignStyle.WINDOWS_11) "Вставьте ссылку или JSON-конфигурацию от вашего провайдера. Профиль хранится зашифрованно на устройстве." else "Добавьте VPN-ссылку, HTTPS-подписку, список ссылок, sing-box или Xray JSON. Можно отсканировать QR-код, выбрать файл или вставить текст. Данные сохраняются зашифрованно на устройстве.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1254,7 +1283,6 @@ private fun NovaAndroidApp(
                             OutlinedButton(
                                 enabled = !importing,
                                 onClick = {
-                                    showImport = false
                                     importFileLauncher.launch(arrayOf("*/*"))
                                 },
                                 modifier = Modifier.fillMaxWidth()
@@ -1265,7 +1293,7 @@ private fun NovaAndroidApp(
                             value = importText,
                             enabled = !importing,
                             isError = importError != null,
-                            onValueChange = { importText = it; importError = null },
+                            onValueChange = { sendSubscriptionDeviceId = false; importText = it; importError = null },
                             modifier = Modifier.fillMaxWidth(),
                             minLines = 4,
                             maxLines = 8,
@@ -1504,7 +1532,7 @@ private fun NovaAndroidApp(
                                     if (nextSelected.isBlank()) {
                                         runCatching {
                                             VpnUserRequests.stop(context)
-                                        }.onFailure { connectError = it.message ?: "Не удалось отключить VPN." }
+                                        }.onFailure { connectError = "Не удалось отключить VPN." }
                                     } else {
                                         applyLiveConfiguration(nextSelected)
                                     }
@@ -1896,7 +1924,7 @@ internal fun RoutingPage(
             confirmButton = {
                 TextButton(enabled = editedDomain.isNotBlank(), onClick = {
                     val next = try { SiteRuleEditor.rename(settings, original, editedDomain) }
-                    catch (error: IllegalArgumentException) { editError = error.message; return@TextButton }
+                    catch (error: IllegalArgumentException) { editError = "Проверьте параметры профиля."; return@TextButton }
                     publishSettings(next)
                     editingDomain = null
                     editError = null
@@ -2101,7 +2129,7 @@ internal fun RoutingPage(
                 require(iconContext.packageName !in group) { "Группа содержит NOVA VPN" }
                 val cleared = com.nova.vpn.android.data.clearDnsApps(settings, group)
                 publishSettings(cleared.copy(packages = if (enabled) cleared.packages + group else cleared.packages - group))
-            }.onFailure { android.widget.Toast.makeText(iconContext, it.message ?: "Не удалось изменить маршрут", android.widget.Toast.LENGTH_LONG).show() }
+            }.onFailure { android.widget.Toast.makeText(iconContext, "Не удалось изменить маршрут", android.widget.Toast.LENGTH_LONG).show() }
         }
         var opened by remember(app.packageName){ mutableStateOf(false) }
         val direct = checked == (settings.mode == AppRoutingMode.EXCLUDE_SELECTED)

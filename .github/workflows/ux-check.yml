@@ -1,0 +1,79 @@
+name: Android UX isolated acceptance
+on:
+  push:
+    branches: [codex/ux-pixel-windows]
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require disposable runner and verify public baseline
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          curl --retry 2 -fsSL https://github.com/leoraijin/NOVA-VPN-Android/releases/download/v0.3.2/app-universal-optimized.apk -o "$RUNNER_TEMP/public.apk"
+          cd "$RUNNER_TEMP"
+          echo "6e6b83ff99bb07761f73a215eb4867f2b589ec079eb1728e8d9539a8d95a1900  public.apk" | sha256sum -c -
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$tools" verify --print-certs public.apk | grep 'certificate SHA-256 digest'
+          "$(dirname "$tools")/aapt" dump badging public.apk | grep "^package: name='com.nova.vpn.android' versionCode='97' versionName='0.3.2'"
+      - name: Build old and new debug APKs with one temporary debug identity
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/old" 11d10950683f2f27326888e2afbd864033b360f1
+          export JAVA_HOME=$JAVA_HOME_17_X64
+          for checkout in "$RUNNER_TEMP/old" "$GITHUB_WORKSPACE"; do
+            (cd "$checkout" && bash gradlew --max-workers=2 :app:assembleDebug)
+          done
+          sha256sum app/build/outputs/apk/debug/*x86_64*.apk
+      - name: Clean install and in-place debug upgrade with share queue test
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          test -e /dev/kvm
+          sudo chown "$(id -un)" /dev/kvm
+          sdkmanager 'platform-tools' emulator 'system-images;android-35;google_apis;x86_64' > /dev/null
+          echo no | avdmanager create avd -n nova_ci -k 'system-images;android-35;google_apis;x86_64'
+          emulator -avd nova_ci -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/boot.log" 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 300 adb wait-for-device shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 2; done'
+          adb shell input keyevent 82
+          pkg=com.nova.vpn.android
+          start() { adb shell am start -W -n "$pkg/.MainActivity" -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "$1" > /dev/null; }
+          visible() {
+            for i in {1..5}; do
+              adb shell uiautomator dump /sdcard/qa.xml >/dev/null || continue
+              adb exec-out cat /sdcard/qa.xml > "$RUNNER_TEMP/qa.xml"
+              if grep -Fq "$1" "$RUNNER_TEMP/qa.xml"; then return 0; fi
+              sleep 1
+            done
+            echo "Missing expected synthetic screen: $1"; return 1
+          }
+          adb install -g "$RUNNER_TEMP"/old/app/build/outputs/apk/debug/*x86_64*.apk
+          start baseline-fixture
+          visible 'baseline-fixture'
+          adb shell am force-stop "$pkg"
+          adb install -r -g app/build/outputs/apk/debug/*x86_64*.apk
+          adb shell dumpsys package "$pkg" | grep 'versionCode=98 '
+          start first-fixture
+          visible 'first-fixture'
+          start second-fixture
+          visible 'в очереди 1'
+          visible 'first-fixture'
+          adb shell settings put system accelerometer_rotation 0
+          adb shell settings put system user_rotation 1
+          sleep 2
+          visible 'first-fixture'
+          adb shell input keyevent BACK
+          visible 'second-fixture'
+          adb shell input keyevent BACK
+          adb shell am force-stop "$pkg"
+          adb shell am start -W -n "$pkg/.MainActivity"
+          visible 'Настройки'
+          echo 'Debug install, debug replacement, share FIFO, rotation and cancel passed'

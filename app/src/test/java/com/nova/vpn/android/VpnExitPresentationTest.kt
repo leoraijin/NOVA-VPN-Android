@@ -2,6 +2,30 @@ package com.nova.vpn.android
 import org.junit.Assert.*
 import org.junit.Test
 class VpnExitPresentationTest {
+    @Test fun incomingSharesWaitForReviewAndCancelInOrder() {
+        val inbox = ImportInbox()
+        inbox.visible.value = true
+        inbox.draft.value = "current"
+        assertTrue(inbox.offer("second"))
+        assertTrue(inbox.offer("third"))
+        assertFalse(inbox.presentIfIdle(false))
+        assertEquals("current", inbox.draft.value)
+        inbox.visible.value = false
+        assertFalse(inbox.presentIfIdle(true))
+        assertTrue(inbox.presentIfIdle(false))
+        assertFalse(inbox.presentIfIdle(false))
+        assertEquals("second", inbox.draft.value)
+        inbox.visible.value = false
+        assertTrue(inbox.presentIfIdle(false))
+        assertEquals("third", inbox.draft.value)
+        assertTrue(inbox.waiting.isEmpty())
+    }
+    @Test fun boundedQueueRejectsOverflowWithoutEvictingDraft() {
+        val inbox = ImportInbox()
+        repeat(8) { assertTrue(inbox.offer("item-$it")) }
+        assertFalse(inbox.offer("overflow"))
+        assertEquals("item-0", inbox.waiting.first())
+    }
     private fun state() = VpnUiState(connected=true, sessionRevision=3,
         appliedConfiguration=AppliedConfiguration("request", "fr"),
         exitNames=mapOf("fr" to "France", "us" to "USA"),
