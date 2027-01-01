@@ -69,6 +69,24 @@ jobs:
         run: |
           set -euo pipefail
           pkg=com.nova.vpn.android.usbtest.completionpreview
+          # The Android emulator exposes this VM's loopback at 10.0.2.2.
+          python3 -u - > "$RUNNER_TEMP/echo-receipt" <<'PY' &
+          import socketserver
+          class TestPeer(socketserver.StreamRequestHandler):
+              def handle(self):
+                  self.connection.settimeout(4)
+                  data = self.rfile.read(len(b"nova-tun-smoke"))
+                  if data == b"nova-tun-smoke":
+                      print("direct")
+                      self.wfile.write(data)
+          with socketserver.ThreadingTCPServer(("127.0.0.1",18091),TestPeer) as peer:
+              print("ready")
+              peer.serve_forever()
+          PY
+          echo_pid=$!
+          trap 'kill "$echo_pid" || true' EXIT
+          sleep 1
+          grep -Fxq ready "$RUNNER_TEMP/echo-receipt"
           failures=0
           for probe in primaryDnsFailureOnly russianDomainsOnly; do
             log="$RUNNER_TEMP/$probe.log"
@@ -77,10 +95,13 @@ jobs:
               echo "PASS: $probe"
             else
               echo "FAIL: $probe"
-              grep -E 'Exception|Error|at com.nova|INSTRUMENTATION_CODE:' "$log" | cut -c 1-140 | head -15 || true
+              grep -E 'Exception|Error|at com.nova|INSTRUMENTATION_CODE:' "$log" | cut -c 1-240 | head -15 || true
               failures=1
             fi
           done
+          direct=$(grep -cx direct "$RUNNER_TEMP/echo-receipt" || true)
+          echo "Loopback direct echo receipts: $direct"
+          test "$direct" = 2
           exit "$failures"
       - name: Runtime font, keyboard, scrolling and service availability
         if: always()
