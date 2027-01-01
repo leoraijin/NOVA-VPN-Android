@@ -89,6 +89,23 @@ def check_window():
     assert max(b[0]-a[0] for a,b in zip(span,span[1:]))<1200
     assert span[0][0]-start<600 and end-span[-1][4]<600
     print('PASS sampled TUN absent and no VPN transport during probes; restarted process samples',sum(r[1]!='absent' for r in span))
+def early_window(before):
+    time.sleep(1.65)
+    lines=adb('logcat','-d','-v','raw','-s','NovaCrashLab:I').splitlines()
+    death=[int(l.split()[1]) for l in lines if l.startswith('cut ')]
+    assert len(death)==1
+    delta=[a-b for a,b in zip(counts,before)]
+    print('Edge host receipts',delta)
+    for kind in ['tcp','udp']:
+        seq=[int(l.split()[2])-death[0] for l in lines if l.startswith('edge '+kind+' ')]
+        print('Edge offsets ms',kind,seq)
+        assert 'finished '+kind in lines and seq and seq[0]<0 and seq[-1]>761
+        in_gap=[t for t in seq if 0<=t<=761]
+        gaps=[b-a for a,b in zip(seq,seq[1:]) if b>=0 and a<=761]
+        print('Early coverage',kind,'attempts',len(in_gap),'first ms',in_gap[:1],'max gap',max(gaps))
+        assert len(in_gap)>=6 and max(gaps)<=180
+    assert delta==[0,0]
+    print('PASS prearmed probes across the first 761 ms')
 def probe(block):
     before=counts.copy()
     phase="2" if block else "1"
@@ -131,11 +148,14 @@ try:
 except Exception as error:
     print('HOLD Android lockdown setup',type(error).__name__)
 samples=[];done=threading.Event();watch=threading.Thread(target=observe,daemon=True);watch.start()
+baseline=counts.copy()
 instrument('cut')
 try:
     if locked:
         assert adb('settings','get','secure','always_on_vpn_lockdown')=='1'
+        early_window(baseline)
         probe(True)
+        assert counts==baseline
         done.set();watch.join(5)
         check_window()
         print('PASS post-crash lockdown, independent UID')

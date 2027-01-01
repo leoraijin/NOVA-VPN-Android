@@ -1,22 +1,10 @@
-name: NOVA isolated Android TUN and runner capability
+name: NOVA supplementary prearmed crash window
 on:
   push:
-    branches: [codex/ux-lab-033]
+    branches: [codex/ux-edge-lab-033]
 permissions:
   contents: read
 jobs:
-  arm-host:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 5
-    steps:
-      - name: Inventory only
-        run: |
-          set -eu
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          uname -m
-          if test -c /dev/kvm; then echo KVM-present; else echo KVM-absent; fi
-          if test -x "${ANDROID_HOME:-/usr/local/lib/android/sdk}/emulator/emulator"; then file "${ANDROID_HOME:-/usr/local/lib/android/sdk}/emulator/emulator"; else echo Android-emulator-absent; fi
-          if command -v adb >/dev/null; then adb devices | wc -l; else echo adb-absent; fi
   tunnel:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -68,7 +56,3 @@ jobs:
       - name: Process loss, control, Android lockdown and reconstruction
         timeout-minutes: 9
         run: python3 -u tools/CrashLab.py
-      - name: Runtime accessibility semantics in all styles
-        if: always()
-        timeout-minutes: 10
-        run: python3 -u tools/ThemeLab.py

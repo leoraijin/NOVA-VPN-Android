@@ -15,11 +15,46 @@ public class CrashProbeActivity extends Activity {
         }
         android.util.Log.i("NovaCrashLab","window "+android.os.SystemClock.elapsedRealtime()+" "+number+" "+vpn+" "+seen.get());
     }
+    // Independent UID in the disposable AVD. Only the emulator host echo endpoint is used.
+    private void edge(long deadline, boolean tcp) {
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(deadline-now>5000 || deadline<=now) return;
+        android.os.SystemClock.sleep(Math.max(0,deadline-now-450));
+        String kind=tcp?"tcp":"udp";
+        while(android.os.SystemClock.elapsedRealtime()<deadline+1150){
+            long attempt=-1;
+            try {
+                InetSocketAddress endpoint=new InetSocketAddress("10.0.2.2",18193);
+                if(tcp){
+                    try(Socket s=new Socket()){
+                        attempt=android.os.SystemClock.elapsedRealtime();
+                        s.connect(endpoint,40);
+                        s.getOutputStream().write(65);
+                    }
+                } else {
+                    try(DatagramSocket d=new DatagramSocket()){
+                        DatagramPacket packet=new DatagramPacket(new byte[]{66},1,endpoint);
+                        attempt=android.os.SystemClock.elapsedRealtime();
+                        d.send(packet);
+                    }
+                }
+            }catch(java.io.IOException expected){ /* host receipts are checked independently */ }
+            if(attempt>=0) android.util.Log.i("NovaCrashLab","edge "+kind+" "+attempt);
+            android.os.SystemClock.sleep(16);
+        }
+        android.util.Log.i("NovaCrashLab","finished "+kind);
+    }
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         if (!getPackageName().equals("com.nova.vpn.android.usbtest.completionpreview.test")
                 || !("ranchu".equals(android.os.Build.HARDWARE) || "goldfish".equals(android.os.Build.HARDWARE))) {
             finish(); return;
+        }
+        if(getIntent().getIntExtra("phase",0)==3){
+            long deadline=getIntent().getLongExtra("edgeAt",0);
+            new Thread(()->edge(deadline,true)).start();
+            new Thread(()->edge(deadline,false)).start();
+            return;
         }
         TextView view=new TextView(this); setContentView(view);
         new Thread(()->{

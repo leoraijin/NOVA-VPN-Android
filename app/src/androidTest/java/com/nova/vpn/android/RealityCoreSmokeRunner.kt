@@ -1427,7 +1427,12 @@ class RealityCoreSmokeRunner : Instrumentation() {
                             check(routingStore.loadPresets() == before && SelectedProfileStore(context).load() == selection)
                             check(routedClientResult() == "ok" && lastProbeNetworkHandle == tun && count(secondKey)==3)
                             sendStatus(0, Bundle().apply {putString("stream","PASS cancellation before process death\n")})
-                            android.os.SystemClock.sleep(3500) // Allow the host to capture a positive service/TUN baseline.
+                            val crashAt = android.os.SystemClock.elapsedRealtime() + 3500L
+                            context.startActivity(android.content.Intent()
+                                .setClassName(testPackage, "com.nova.vpn.android.CrashProbeActivity")
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                .putExtra("phase", 3).putExtra("edgeAt", crashAt))
+                            android.os.SystemClock.sleep((crashAt - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L))
                             android.util.Log.i("NovaCrashLab","cut "+android.os.SystemClock.elapsedRealtime()+" "+pid)
                             android.os.Process.killProcess(pid)
                             error("Physical process cut failed")
