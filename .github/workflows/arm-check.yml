@@ -1,0 +1,22 @@
+name: Hosted ARM Android capability inventory
+on:
+  push:
+    branches: [codex/ux-arm-capability]
+permissions: {}
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 3
+    steps:
+      - name: Check native environment only
+        run: |
+          set -eu
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          uname -m
+          if test -c /dev/kvm; then echo KVM-present; else echo KVM-absent; fi
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if test -x "$sdk/emulator/emulator"; then file "$sdk/emulator/emulator"; else echo Android-emulator-absent; fi
+          for tool in adb emulator qemu-system-aarch64 avdmanager sdkmanager; do
+            command -v "$tool" || echo "$tool absent"
+          done
+          if test -c /dev/binder; then echo binder-present; else echo binder-absent; fi
