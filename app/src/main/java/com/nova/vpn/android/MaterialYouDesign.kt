@@ -130,6 +130,7 @@ internal fun MaterialHome(profiles: List<ImportedProfile>, selectedId: String, p
                 }
             }
         }
+        item { LocalHomeExits.current.invoke() }
         item { ClaudeWorkCard() }
         item { LocalHomeMap.current.invoke() }
         item { HomeDnsControl() }

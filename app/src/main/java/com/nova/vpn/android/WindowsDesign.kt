@@ -120,6 +120,7 @@ internal fun WindowsHome(profiles: List<ImportedProfile>, selectedId: String, pr
                 }
             }
         }
+        item { LocalHomeExits.current.invoke() }
         item { ClaudeWorkCard() }
         item { LocalHomeMap.current.invoke() }
         item { HomeDnsControl() }

@@ -1,6 +1,6 @@
 package com.nova.vpn.android
 
-internal data class VpnExitLine(val title: String, val status: String, val failed: Boolean = false)
+internal data class VpnExitLine(val title: String, val status: String, val failed: Boolean = false, val profileId: String? = null)
 private val exitCheckClock = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
 private fun ExitCheckState.isRecent(now: Long) =
     checkedAtMillis != null && checkedAtMillis > 0 && now - checkedAtMillis in 0L..150000L
@@ -39,7 +39,20 @@ internal fun VpnUiState.exitLines(primaryName: String, now: Long = System.curren
             val local = java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())
             " · проверено в ${exitCheckClock.format(local)}"
         }.orEmpty()
-        VpnExitLine("$label · $name", status(check) + checked, check?.status in setOf(ExitCheckStatus.FAILED, ExitCheckStatus.UNAVAILABLE, ExitCheckStatus.INCOMPATIBLE))
+        VpnExitLine("$label · $name", status(check) + checked, check?.status in setOf(ExitCheckStatus.FAILED, ExitCheckStatus.UNAVAILABLE, ExitCheckStatus.INCOMPATIBLE), id)
+    }
+}
+
+internal fun VpnUiState.exitOverview(now: Long): String {
+    val total = (exitChecks.keys + exitNames.keys + listOfNotNull(appliedConfiguration?.profileId)).size
+    if (!connected || connecting || recoveryStatus != null || total == 0) return ""
+    val verified = exitChecks.values.count { it.status == ExitCheckStatus.VERIFIED && it.isRecent(now) }
+    val failed = exitChecks.values.count { it.status in setOf(ExitCheckStatus.FAILED, ExitCheckStatus.UNAVAILABLE, ExitCheckStatus.INCOMPATIBLE) }
+    return when {
+        failed > 0 && verified > 0 -> "Частичный сбой · работают $verified из $total"
+        failed > 0 -> "Сбой · недоступно $failed из $total"
+        total > 2 -> "Проверено $verified из $total"
+        else -> ""
     }
 }
 

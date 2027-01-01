@@ -828,6 +828,8 @@ private fun NovaAndroidApp(
                 text = {
                     Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(profile?.displayName ?: "Конфиг недоступен")
+                        if (vpnState.connected && (designPreset == DesignStyle.MATERIAL_YOU || designPreset == DesignStyle.WINDOWS_11))
+                            Text("Смена сервера может переподключить VPN и ненадолго прервать связь.")
                         roleSelectionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         Button(onClick = { assignRole(1) }, enabled = !busy && profile != null,
                             modifier = Modifier.fillMaxWidth()) { Text("Основной VPN") }
@@ -858,6 +860,13 @@ private fun NovaAndroidApp(
                   applyRoutingPreset(active.id, active.settings.copy(customDns = dns), expected = active.settings, onComplete = complete)
               })
           CompositionLocalProvider(LocalDesignPreset provides designPreset, LocalTutorialStep provides tutorialStep,
+              LocalHomeExits provides {
+                          DualModeControl(routingDocument.active.settings,
+                              routingPreparing || routingDocument.pending != null, ::toggleDualMode,
+                              { page = Page.Servers }, profiles, vpnState) { next ->
+                                  applyRoutingPreset(routingDocument.activeId, next, expected = routingDocument.active.settings)
+                              }
+              },
               LocalHomeMap provides {
                   if (profiles.isNotEmpty()) {
                       HomeServerMap {
@@ -968,22 +977,14 @@ private fun NovaAndroidApp(
                                     if (selected == null) {
                                         connectError = "Сначала импортируйте VPN-конфигурацию."
                                     } else {
-                                        val request = VpnUserRequests.gate.begin()
-                                        runCatching {
-                                            PreparedVpnConfiguration.prepareSelected(context)
-                                        }.onSuccess { config -> requestVpnStart(config, request) }.onFailure { error ->
-                                            connectError = error.message ?: "Конфигурация не прошла подготовку."
-                                        }
+                                        connectSelectedServer()
                                     }
                                 }
                             }
                         )
                           }
-                          DualModeControl(routingDocument.active.settings,
-                              routingPreparing || routingDocument.pending != null, ::toggleDualMode,
-                              { page = Page.Servers }, profiles, vpnState) { next ->
-                                  applyRoutingPreset(routingDocument.activeId, next, expected = routingDocument.active.settings)
-                              }
+                          if (designPreset != DesignStyle.MATERIAL_YOU && designPreset != DesignStyle.WINDOWS_11)
+                              LocalHomeExits.current.invoke()
                         }
                         Page.Servers -> ServersPage(
                             snapshot = catalogSnapshot,

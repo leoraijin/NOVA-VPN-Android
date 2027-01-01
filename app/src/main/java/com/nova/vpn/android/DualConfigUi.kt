@@ -24,6 +24,8 @@ import com.nova.vpn.android.data.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+internal val LocalHomeExits = staticCompositionLocalOf<@Composable () -> Unit> { {} }
+
 internal fun updateDualSettings(settings: AppRoutingSettings, multi: MultiServerSettings): AppRoutingSettings {
     val next = multi.copy(revision = requireNotNull(settings.multiServer).revision + 1)
     next.validate()
@@ -97,12 +99,45 @@ internal fun DualModeControl(settings: AppRoutingSettings, busy: Boolean, onTogg
                 while(true){value=System.currentTimeMillis();kotlinx.coroutines.delay(5000)}
             }
         }
-        if(!expanded && multi!=null && !multi.secondaryPaused){
+        val modern = LocalDesignPreset.current in listOf(DesignStyle.MATERIAL_YOU, DesignStyle.WINDOWS_11)
+        var details by remember(vpnState.appliedConfiguration) { mutableStateOf<Int?>(null) }
+        val activeSlots = vpnState.appliedConfiguration?.policy?.vpnSlots.orEmpty()
+        fun current(slot: Int) = if (slot == 1) vpnState.appliedConfiguration?.profileId else activeSlots[slot]
+        if (modern && !expanded) {
+            val summary = vpnState.exitOverview(now)
+            if (summary.isNotEmpty()) Text(summary, style = MaterialTheme.typography.labelLarge,
+                color = if (summary.contains("сбой", ignoreCase = true)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+        }
+        details?.let { slot ->
+            val id = current(slot)
+            val line = vpnState.exitLines("Основной сервер", now).firstOrNull { it.profileId == id }
+            AlertDialog(onDismissRequest = { details = null }, title = { Text("Проверка VPN-$slot") },
+                text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(line?.title ?: "Нет активного назначения")
+                    Text(line?.status ?: "Проверка доступна после подключения")
+                    if (line?.failed == true) Text("Повторите проверку сервера на карте или выберите другой сервер для VPN-$slot.")
+                } }, confirmButton = { NovaTextButton(onClick = { details = null }) { Text("Закрыть") } })
+        }
+        if(!expanded && multi!=null && !multi.secondaryPaused && (!modern || multi.slots.size < 2)){
             (listOf(1 to multi.defaultProfileId)+multi.slots.toSortedMap().toList()).take(2).forEach { (slot,id) ->
                 val selected = profiles.firstOrNull { it.id == id }
                 val name = selected?.displayName ?: "Не выбран"
                 val fingerprint = remember(selected) { selected?.let { RouteExitBindings.profileHash(it) } }
-                Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+                if (modern) {
+                    val activeId = current(slot)
+                    val pending = vpnState.connected && activeId != id
+                    val title = selected?.let { flaggedServerName(it) } ?: name
+                    val activeName = vpnState.exitNames[activeId] ?: profiles.firstOrNull { it.id == activeId }?.displayName ?: "Нет назначения"
+                    val status = if (pending) exitSummary(vpnState, activeId?.let(vpnState.exitChecks::get), now)
+                        else vpnState.slotSummary(slot,id,fingerprint,now)
+                    Column(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable(enabled = vpnState.connected, onClickLabel = "Проверка VPN-$slot") { details = slot }
+                        .padding(vertical = 4.dp), verticalArrangement = Arrangement.Center) {
+                        Text("VPN-$slot · " + (if (pending) "Сейчас $activeName" else title) + " · $status",
+                            style = MaterialTheme.typography.bodySmall)
+                        if (pending) Text("После переподключения · $title", style = MaterialTheme.typography.labelSmall)
+                    }
+                } else Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
                     Text("VPN-$slot · $name",Modifier.weight(1f),maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
                     Text(vpnState.slotSummary(slot,id,fingerprint,now),style=MaterialTheme.typography.labelMedium)
                 }
