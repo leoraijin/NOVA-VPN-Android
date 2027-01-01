@@ -52,8 +52,15 @@ public class CrashProbeActivity extends Activity {
         }
         if(getIntent().getIntExtra("phase",0)==3){
             long deadline=getIntent().getLongExtra("edgeAt",0);
-            new Thread(()->edge(deadline,true)).start();
-            new Thread(()->edge(deadline,false)).start();
+            java.util.concurrent.atomic.AtomicInteger unfinished=new java.util.concurrent.atomic.AtomicInteger(2);
+            for(boolean tcp:new boolean[]{true,false}){
+                new Thread(()->{
+                    try { edge(deadline,tcp); }
+                    finally {
+                        if(unfinished.decrementAndGet()==0) runOnUiThread(this::finish);
+                    }
+                }).start();
+            }
             return;
         }
         TextView view=new TextView(this); setContentView(view);
