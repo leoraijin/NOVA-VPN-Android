@@ -40,7 +40,7 @@ internal fun SettingsTransferCard() {
             try { action() } catch(error: Exception) {
                 if(error is kotlinx.coroutines.CancellationException) throw error
                 message=if(error is org.json.JSONException) "Файл повреждён или имеет неподдерживаемый формат."
-                    else error.message ?: "Не удалось выполнить перенос."
+                    else "Не удалось выполнить перенос. Проверьте пароль, формат файла и доступ к нему."
             } finally { busy=false }
         }
     }

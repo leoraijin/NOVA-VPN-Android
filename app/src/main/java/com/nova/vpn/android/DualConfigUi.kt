@@ -80,7 +80,7 @@ internal fun DualModeControl(settings: AppRoutingSettings, busy: Boolean, onTogg
                 items(visible, key = { it.id }) { profile ->
                     NovaTextButton(enabled = !busy && profile.id != multi?.defaultProfileId && multi?.slots?.none { it.key != slot && it.value == profile.id } == true,
                         onClick = { runCatching { onChange(selectVpnSlot(settings, profile.id, slot)); choosingSlot = null }
-                            .onFailure { slotError = it.message } }) { Text(flaggedServerName(profile)) }
+                            .onFailure { slotError = "Не удалось назначить сервер. Проверьте доступность и назначения." } }) { Text(flaggedServerName(profile)) }
                 }
             } }, confirmButton = { NovaTextButton(onClick = { choosingSlot = null }) { Text("Отмена") } })
     }
@@ -240,12 +240,12 @@ internal fun DualRoutingPage(settings: AppRoutingSettings, profiles: List<Import
     }
     fun save(rules: List<MultiServerRule>) {
         runCatching { onChange(updateDualSettings(settings, multi.copy(rules = rules))) }
-            .onFailure { error = it.message ?: "Не удалось изменить маршрут" }
+            .onFailure { error = "Не удалось изменить маршрут. Проверьте выбранный сервер." }
     }
     fun saveApps(packages: Set<String>, target: ServerRouteTarget?) {
         val cleared = clearDnsApps(settings, packages)
         runCatching { onChange(updateDualSettings(cleared, multi.copy(rules = assignRoutingApps(multi.rules, packages, target)))) }
-            .onFailure { error = it.message ?: "Не удалось изменить маршрут" }
+            .onFailure { error = "Не удалось изменить маршрут. Проверьте выбранный сервер." }
     }
     PageFrame("Маршруты", "Основной VPN и дополнительные конфиги") {
         presetsContent?.let { panel -> item { panel() } }

@@ -261,8 +261,8 @@ class NovaVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             VpnApplyRequests.tracker.failed(identity.requestId)
             serviceQueue.execute { AutomaticProbePause.settled(identity.requestId) }
             AppRoutingStore(this).cancelPending(identity.requestId)
-            Log.e(TAG, "Unable to enter foreground", error)
-            VpnRuntime.setFailure(error.message ?: "Не удалось запустить VPN-службу Android")
+            Log.e(TAG, "Unable to enter foreground: ${error.javaClass.simpleName}")
+            VpnRuntime.setFailure("Не удалось запустить VPN-службу Android")
             WearStatusSync.publish(this, "error")
             finishRejectedStart(startId)
             return START_NOT_STICKY

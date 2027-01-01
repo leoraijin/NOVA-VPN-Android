@@ -94,6 +94,6 @@ internal fun DnsServerEditor(server: CustomDnsServer?, onDismiss: () -> Unit, ed
                 requireNotNull(SiteDomain.normalize(it)) { "Некорректный домен — $it" }
             }.distinct()
             CustomDnsServer(server?.id ?: java.util.UUID.randomUUID().toString(), name.trim(), address.trim(), sites).also { it.validate() }
-        }.onSuccess(onSave).onFailure { error = it.message ?: "Проверьте параметры DNS" }
+        }.onSuccess(onSave).onFailure { error = "Проверьте адрес DNS, порт и назначенные приложения." }
     }) { Text("Сохранить") } }, dismissButton = { NovaTextButton(onClick = onDismiss) { Text("Отмена") } })
 }

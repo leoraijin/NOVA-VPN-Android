@@ -7,6 +7,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AndroidReleaseCheckerTest {
+    @Test fun stage033Against032() {
+        val root = "https://github.com/leoraijin/NOVA-VPN-Android/releases"
+        val apk = "$root/download/v0.3.3/app-universal-optimized.apk"
+        val staged = AndroidReleaseChecker.parseLatestRelease(
+            """{"tag_name":"v0.3.3","html_url":"$root/tag/v0.3.3","assets":[{"name":"app-universal-optimized.apk","browser_download_url":"$apk"}]}"""
+        )!!
+        assertEquals(apk, staged.downloadUrl)
+        assertTrue(AndroidReleaseChecker.isNewerVersion(staged.version, "0.3.2"))
+        assertFalse(AndroidReleaseChecker.isNewerVersion(staged.version, "0.3.3"))
+    }
     @Test
     fun comparesNumericVersionParts() {
         assertTrue(AndroidReleaseChecker.isNewerVersion("v0.10.0", "0.9.9"))

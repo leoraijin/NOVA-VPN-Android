@@ -23,6 +23,35 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           "$tools" verify --print-certs public.apk | grep 'certificate SHA-256 digest'
           "$(dirname "$tools")/aapt" dump badging public.apk | grep "^package: name='com.nova.vpn.android' versionCode='97' versionName='0.3.2'"
+      - name: Boot headless API 34 emulator before compiling
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/nova-ci-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          test -e /dev/kvm
+          sudo chown "$(id -un)" /dev/kvm
+          sdkmanager 'platform-tools' emulator 'system-images;android-34;default;x86_64' > /dev/null
+          echo no | avdmanager create avd -n nova_ci -k 'system-images;android-34;default;x86_64' --device pixel_6
+          emulator -list-avds | grep -Fx nova_ci
+          emulator -accel-check
+          df -h "$RUNNER_TEMP"
+          adb start-server
+          nohup emulator -avd nova_ci -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -gpu swiftshader -memory 2048 -partition-size 2048 -cores 2 -camera-back none -camera-front none > "$RUNNER_TEMP/boot.log" 2>&1 < /dev/null &
+          pid=$!
+          for i in {1..120}; do
+            kill -0 "$pid" 2>/dev/null || break
+            if [[ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]]; then
+              adb shell input keyevent 82
+              adb shell settings put system screen_off_timeout 1800000
+              exit 0
+            fi
+            sleep 2
+          done
+          tail -70 "$RUNNER_TEMP/boot.log"
+          adb devices
+          exit 1
+
       - name: Build old and new debug APKs with one temporary debug identity
         run: |
           set -euo pipefail
@@ -36,14 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
-          test -e /dev/kvm
-          sudo chown "$(id -un)" /dev/kvm
-          sdkmanager 'platform-tools' emulator 'system-images;android-35;google_apis;x86_64' > /dev/null
-          echo no | avdmanager create avd -n nova_ci -k 'system-images;android-35;google_apis;x86_64'
-          emulator -avd nova_ci -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/boot.log" 2>&1 &
           trap 'adb emu kill || true' EXIT
-          timeout 300 adb wait-for-device shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 2; done'
-          adb shell input keyevent 82
           pkg=com.nova.vpn.android
           start() { adb shell am start -W -n "$pkg/.MainActivity" -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "$1" > /dev/null; }
           visible() {
@@ -56,8 +78,19 @@ jobs:
             echo "Missing expected synthetic screen: $1"; return 1
           }
           adb install -g "$RUNNER_TEMP"/old/app/build/outputs/apk/debug/*x86_64*.apk
+          # Only on this new, empty emulator with ephemeral debug builds.
+          appearance() {
+            adb exec-out run-as "$pkg" cat shared_prefs/app_preferences.xml | python3 -c '
+          import sys,xml.etree.ElementTree as ET
+          root=ET.parse(sys.stdin).getroot()
+          values={v.attrib["name"]:v.text or v.get("value") for v in root}
+          assert values["appearance_style"] in ("MATERIAL_YOU","WINDOWS_11","IOS_LIQUID_GLASS","ONE_UI")
+          assert values["appearance_mode"] in ("LIGHT","DARK")
+          print(*(values[k] for k in ("appearance_style","appearance_mode","material_hue","glass_frost")))'
+          }
           start baseline-fixture
           visible 'baseline-fixture'
+          previous=$(appearance)
           adb shell am force-stop "$pkg"
           adb install -r -g app/build/outputs/apk/debug/*x86_64*.apk
           adb shell dumpsys package "$pkg" | grep 'versionCode=98 '
@@ -65,6 +98,8 @@ jobs:
           visible 'first-fixture'
           start second-fixture
           visible 'в очереди 1'
+          test "$(appearance)" = "$previous"
+          echo 'Existing theme and tint retained'
           visible 'first-fixture'
           adb shell settings put system accelerometer_rotation 0
           adb shell settings put system user_rotation 1
@@ -74,6 +109,7 @@ jobs:
           visible 'second-fixture'
           adb shell input keyevent BACK
           adb shell am force-stop "$pkg"
+          adb shell settings put system user_rotation 0
           adb shell am start -W -n "$pkg/.MainActivity"
           visible 'Настройки'
           echo 'Debug install, debug replacement, share FIFO, rotation and cancel passed'
