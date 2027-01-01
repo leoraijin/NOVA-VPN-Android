@@ -160,6 +160,13 @@ internal fun ServersPage(
             IconButton(onClick = { libraryMenuOpen = true }) { Icon(Icons.Rounded.MoreVert,contentDescription="Меню") }
         }
         if(!details && !emptyWindows) OutlinedTextField(query,{query=it},label={Text("Поиск серверов")},singleLine=true,modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp))
+        if (!details && (query.isNotBlank() || favoritesOnly || effective != null) &&
+            (LocalDesignPreset.current == com.nova.vpn.android.data.DesignStyle.MATERIAL_YOU ||
+             LocalDesignPreset.current == com.nova.vpn.android.data.DesignStyle.WINDOWS_11)) {
+            val hidden = selectedId.isNotBlank() && profiles.any { it.id == selectedId } && visible.none { it.id == selectedId }
+            Text("Найдено ${visible.size} из ${profiles.size}" + if (hidden) " · выбранный сервер скрыт фильтром" else "",
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        }
         if (libraryMenuOpen) {
             AlertDialog(
                 onDismissRequest = { libraryMenuOpen = false },
