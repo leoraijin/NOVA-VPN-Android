@@ -11,7 +11,10 @@ class Tcp(socketserver.BaseRequestHandler):
     def handle(self):
         counts[0]+=1
         self.request.settimeout(3)
-        if self.request.recv(1)==b'A': self.request.sendall(b'A')
+        if self.request.recv(1)==b'A':
+            self.request.sendall(b'A')
+            # Keep the host socket alive until the guest acknowledges receipt.
+            if self.request.recv(1)==b'C':print('TCP acknowledged')
 class Udp(socketserver.BaseRequestHandler):
     def handle(self):
         counts[1]+=1
@@ -54,12 +57,13 @@ def probe(block):
     before=counts.copy()
     phase="2" if block else "1"
     print("Probe launch",adb("am","start","-W","-n",pkg+".test/com.nova.vpn.android.CrashProbeActivity","--ei","phase",phase)[:250])
-    for _ in range(8):
+    for _ in range(17):
         time.sleep(1)
         v=[n.get('text') for n in tree() if n.get('text','').startswith('attempts=8')]
         if not v:
             v=[l[2:] for l in adb('logcat','-d','-v','raw','-s','NovaCrashLab:I').splitlines() if l.startswith(phase+" attempts=8")]
         if v:break
+    print('Synthetic receipts',adb('logcat','-d','-v','raw','-s','NovaCrashLab:I')[-450:])
     assert len(v)==1
     time.sleep(.5)
     delta=[a-b for a,b in zip(counts,before)]
@@ -92,7 +96,7 @@ except Exception as error:
     print('HOLD Android lockdown setup',type(error).__name__)
 instrument('cut')
 try:
-    if locked and control:
+    if locked:
         assert adb('settings','get','secure','always_on_vpn_lockdown')=='1'
         probe(True)
         print('PASS post-crash lockdown, independent UID')
