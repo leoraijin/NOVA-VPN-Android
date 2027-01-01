@@ -181,7 +181,7 @@ internal fun WindowsSettings(onTutorial: () -> Unit, onNotifications: () -> Unit
             }
         }
         item { WindowsHeading("Подключение") }
-        item { WindowsCard { WindowsRow(if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f) "Авто-\nподключение" else "Автоподключение", "При открытии NOVA", Icons.Outlined.PowerSettingsNew, trailing = { NovaSwitch(auto, onAuto) }) } }
+        item { WindowsCard { WindowsRow(if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f) "Автостарт VPN" else "Автоподключение", "При открытии NOVA", Icons.Outlined.PowerSettingsNew, trailing = { NovaSwitch(auto, onAuto) }) } }
         item { WindowsCard { WindowsRow("Уведомление VPN", "Скрыть / показать карточку NOVA", Icons.Outlined.Notifications, onNotifications) } }
         item { WindowsCard { WindowsRow("Быстрое управление", "Добавить плитку в шторку", Icons.Outlined.Tune, onTile) } }
         error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
@@ -219,7 +219,7 @@ internal fun WindowsServers(profiles: List<ImportedProfile>, selectedId: String,
     LaunchedEffect(tutorial) { if (tutorial == TutorialStep.Servers) showMap = true }
     val visible = remember(profiles, query) { profiles.filter { it.name.contains(query, true) || it.protocol.contains(query, true) } }
     val c = MaterialTheme.colorScheme
-    WindowsFrame("VPN-подключения", "Управление сохранёнными профилями", tutorialTargetIndex = if (tutorial == TutorialStep.Servers) 2 else 1) {
+    WindowsFrame(if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f) "Серверы" else "VPN-подключения", "Управление сохранёнными профилями", tutorialTargetIndex = if (tutorial == TutorialStep.Servers) 2 else 1) {
         item {
             WindowsCard(TutorialStep.Import) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -232,7 +232,7 @@ internal fun WindowsServers(profiles: List<ImportedProfile>, selectedId: String,
         item {
             AnimatedVisibility(showMap) { WindowsCard(TutorialStep.Servers) { ServerMapPanel(profiles, selectedId, checks, state, onCheck, onCancel, onSelect, onConnect) } }
         }
-        item {
+        if (profiles.isNotEmpty()) item {
             TextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Найти подключение", fontSize = 14.sp) }, singleLine = true,
                 shape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp),
                 trailingIcon = { if (query.isEmpty()) Icon(Icons.Outlined.Search, null) else IconButton({ query = "" }) { Icon(Icons.Outlined.Close, "Очистить поиск") } },

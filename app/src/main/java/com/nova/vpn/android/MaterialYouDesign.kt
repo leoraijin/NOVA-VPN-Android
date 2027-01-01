@@ -126,10 +126,13 @@ internal fun MaterialHome(profiles: List<ImportedProfile>, selectedId: String, p
                 Button(onClick = if (profile == null && !state.connected && !state.connecting) onManage else onToggle,
                     interactionSource = interactions, shape = RoundedCornerShape(radius),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) {
+                    val large = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.5f
+                    if (!large) {
                     if (state.connecting) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                     else Icon(if (profile == null && !state.connected && !state.connecting) Icons.Rounded.Add else Icons.Rounded.PowerSettingsNew, null)
                     Spacer(Modifier.width(12.dp))
-                    Text(if (state.connecting) "Отменить" else if (state.connected) "Отключить" else if (profile == null) "Добавить сервер" else "Подключить", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text(if (state.connecting) "Отменить" else if (state.connected) "Отключить" else if (profile == null) "Добавить сервер" else "Подключить", fontSize = if (large) 16.sp else 20.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -200,7 +203,7 @@ internal fun MaterialSettings(onTutorial: () -> Unit, onNotifications: () -> Uni
         item {
             MaterialPanel {
                 Text("Подключение", style = MaterialTheme.typography.titleLarge)
-                MaterialActionRow(Icons.Rounded.PowerSettingsNew, if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f) "Авто-\nподключение" else "Автоподключение", "При открытии приложения", trailing = { NovaSwitch(autoConnect, onAuto) })
+                MaterialActionRow(Icons.Rounded.PowerSettingsNew, if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f) "Автостарт VPN" else "Автоподключение", "При открытии приложения", trailing = { NovaSwitch(autoConnect, onAuto) })
                 HorizontalDivider(color = c.outlineVariant)
                 MaterialActionRow(Icons.Rounded.Notifications, "Уведомление VPN", "Скрыть / показать карточку NOVA", onNotifications)
                 MaterialActionRow(Icons.Rounded.Dashboard, "Плитка в шторке", "Быстрое управление VPN", onTile)
@@ -248,14 +251,14 @@ internal fun MaterialServers(profiles: List<ImportedProfile>, selectedId: String
     PageFrame("Серверы", "Выберите точку подключения", tutorialTargetIndex = if (tutorial == TutorialStep.Servers) 2 else 1) {
         item {
             MaterialPanel(target = TutorialStep.Import) {
-                MaterialActionRow(Icons.Rounded.Add, "Добавить конфигурацию", "Ссылка, QR-код или файл", onAdd)
+                MaterialActionRow(Icons.Rounded.Add, "Добавить сервер", "Ссылка, QR-код или файл", onAdd)
                 Text("Сохранено профилей: ${profiles.size}", style = MaterialTheme.typography.bodySmall,
                     color = c.onSurfaceVariant)
             }
         }
         item {
             MaterialPanel(target = TutorialStep.Servers) {
-                MaterialActionRow(Icons.Rounded.Map, "Карта и проверка", "Расположение и доступность", { showMap = !showMap }, expanded = showMap)
+                MaterialActionRow(Icons.Rounded.Map, "Карта и проверка", "Страны и связь", { showMap = !showMap }, expanded = showMap)
                 AnimatedVisibility(showMap) { ServerMapPanel(profiles, selectedId, checks, state, onCheck, onCancel, onSelect, onConnect) }
             }
         }

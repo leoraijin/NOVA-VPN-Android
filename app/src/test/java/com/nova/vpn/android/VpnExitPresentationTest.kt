@@ -38,6 +38,21 @@ class VpnExitPresentationTest {
         assertEquals("Не применён",live.slotSummary(2,"fr","hash",1001L))
         assertEquals("Изменён",live.slotSummary(1,"fr","new",1001L))
     }
+    @Test fun importPreviewNeverIncludesPayloadOrWarningText() {
+        val existing = com.nova.vpn.android.data.ImportedProfile(id="a", name="private-name", protocol="vless",
+            server="private.invalid", port=443, outboundJson="""{"server":"one.invalid"}""")
+        val incoming = existing.copy(id="b", outboundJson="""{"server":"two.invalid"}""")
+        val report = com.nova.vpn.android.data.ProfileLinkParser.ImportResult(listOf(existing,incoming,incoming),listOf("private-warning"))
+        val summary = ImportSummary.from(listOf(existing),report)
+        assertEquals(2, summary.distinct)
+        assertEquals(1, summary.existing)
+        assertEquals(1, summary.received - summary.distinct)
+        assertFalse(summary.describe().contains("private"))
+        assertFalse(summary.describe().contains("invalid"))
+        assertEquals("provider.invalid",importRecipient("https://provider.invalid/private?secret=hidden"))
+        assertNull(importRecipient("https://user:password@provider.invalid/"))
+        assertNull(importRecipient("http://provider.invalid/"))
+    }
     @Test fun summaryRequiresCurrentEvidence() {
         assertEquals("Частичный сбой · подтверждено 1 из 2", state().exitOverview(1001L))
         assertEquals("Сбой · недоступно 1 из 2", state().exitOverview(151001L))

@@ -216,6 +216,35 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+internal data class ImportSummary(val received: Int, val distinct: Int, val existing: Int,
+    val warnings: Int, val protocols: Map<String, Int>) {
+    fun describe(): String = buildString {
+        append("Распознано ").append(received).append(" · уникальных ").append(distinct)
+        append("\nУже в каталоге ").append(existing).append(" · повторов в источнике ").append(received - distinct)
+        append("\nЗамечаний при разборе ").append(warnings)
+        if (warnings > 0) append(" · возможны пропуски")
+        append("\n").append(protocols.entries.joinToString(" · ") { "${it.key} × ${it.value}" })
+    }
+    companion object {
+        fun from(saved: List<ImportedProfile>, report: ProfileLinkParser.ImportResult): ImportSummary {
+            val present = saved.mapTo(hashSetOf(), SubscriptionReconciler::matchingKey)
+            val unique = report.profiles.associateBy(SubscriptionReconciler::matchingKey)
+            val protocols = unique.values.groupingBy {
+                when (val type = it.protocol.lowercase()) {
+                    "vless","vmess","shadowsocks","trojan","hysteria","hysteria2","tuic","wireguard","socks","http","anytls" -> type.uppercase()
+                    else -> "Другие"
+                }
+            }.eachCount()
+            return ImportSummary(report.profiles.size, unique.size, unique.keys.count { it in present }, report.warnings.size, protocols)
+        }
+    }
+}
+
+internal fun importRecipient(input: String): String? = runCatching {
+    val url = java.net.URI(input.trim())
+    url.host?.takeIf { url.scheme.equals("https", true) && url.rawUserInfo == null }
+}.getOrNull()
+
 private enum class Page(val title: String, val icon: ImageVector) {
     Home("Главная", Icons.Rounded.Home),
     Servers("Серверы", Icons.Rounded.Shield),
@@ -290,7 +319,18 @@ private fun NovaAndroidApp(
     var tileConnectFlow by remember { mutableStateOf(false) }
     var selectedProfileId by remember { mutableStateOf("") }
     var showImport by rememberSaveable { mutableStateOf(false) }
-    var importText by rememberSaveable { mutableStateOf("") }
+    var importText by remember { mutableStateOf("") }
+    var review by remember { mutableStateOf<Pair<ImportSummary,kotlinx.coroutines.CompletableDeferred<Boolean>>?>(null) }
+    var readingImport by remember { mutableStateOf<Job?>(null) }
+    var savingImport by remember { mutableStateOf(false) }
+    fun cancelImport() {
+        if (savingImport) return
+        review?.second?.complete(false)
+        readingImport?.cancel()
+        review = null
+        showImport = false
+        importText = ""
+    }
     var sendSubscriptionDeviceId by rememberSaveable { mutableStateOf(false) }
     var importError by remember { mutableStateOf<String?>(null) }
     var profileError by remember { mutableStateOf<String?>(null) }
@@ -430,7 +470,7 @@ private fun NovaAndroidApp(
                     importError = null
                     showImport = true
                 }.onFailure { error ->
-                    importError = error.message?.take(180) ?: "Не удалось прочитать файл конфигурации. Используйте текстовый JSON, TXT или VPN-файл до 4 МБ."
+                    importError = "Не удалось прочитать файл конфигурации. Используйте текстовый JSON, TXT или VPN-файл до 4 МБ."
                     showImport = true
                 }
             }
@@ -517,12 +557,37 @@ private fun NovaAndroidApp(
         }
     }
 
+    var pendingReconnect by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
     fun applyRoutingPreset(presetId: String, settings: AppRoutingSettings? = null,
         selectionChange: RoutingSelectionChange? = null, expected: AppRoutingSettings? = null,
-        onComplete: ((String?) -> Unit)? = null
+        onComplete: ((String?) -> Unit)? = null, confirmed: Boolean = false, pinSelection: Boolean = false
     ) {
-        if (routingPreparing || routingDocument.pending != null) {
+        if (routingPreparing || routingDocument.pending != null || pendingReconnect != null) {
             onComplete?.invoke("Дождитесь применения текущих маршрутов.")
+            return
+        }
+        val before = VpnRuntime.state.value
+        if (!confirmed && (before.connected || before.connecting) &&
+            (designPreset == DesignStyle.WINDOWS_11 || designPreset == DesignStyle.MATERIAL_YOU)) {
+            val original = routingDocument
+            val revision = ProfileVault.changes.value
+            pendingReconnect = { accept ->
+                pendingReconnect = null
+                val current = VpnRuntime.state.value
+                if (!accept) {
+                    onComplete?.invoke("Изменение отменено.")
+                } else if (current.sessionRevision != before.sessionRevision || current.appliedConfiguration != before.appliedConfiguration ||
+                    original != routingDocument || revision != ProfileVault.changes.value) {
+                    routingFailure = "Подключение или правила изменились. Проверьте выбор заново."
+                    onComplete?.invoke(routingFailure)
+                } else {
+                    applyRoutingPreset(presetId, settings, selectionChange, expected, onComplete, true, pinSelection)
+                }
+            }
+            return
+        }
+        if (pinSelection && runCatching { AutoServerSettingsStore.pin(context) }.isFailure) {
+            profileError = "Не удалось закрепить ручной выбор сервера."
             return
         }
         val request = VpnUserRequests.gate.begin()
@@ -653,7 +718,7 @@ private fun NovaAndroidApp(
     }
 
     LaunchedEffect(sharedText) {
-        if (!sharedText.isNullOrBlank()) {
+        if (!sharedText.isNullOrBlank() && !importing) {
             importText = sharedText
             importError = null
             showImport = true
@@ -725,10 +790,9 @@ private fun NovaAndroidApp(
             return
         }
         if(routingPreparing||routingDocument.pending!=null){profileError="Дождитесь применения маршрутов.";return}
-        if(runCatching {AutoServerSettingsStore.pin(context)}.isFailure){profileError="Не удалось закрепить ручной выбор сервера.";return}
         val baseline=routingDocument.active.settings
         val candidate=baseline.copy(history=baseline.history?.withProfile(id))
-        applyRoutingPreset(routingDocument.activeId,candidate,com.nova.vpn.android.data.RoutingSelectionChange(id),baseline)
+        applyRoutingPreset(routingDocument.activeId,candidate,com.nova.vpn.android.data.RoutingSelectionChange(id),baseline, pinSelection = true)
     }
 
     var catalogSnapshot by remember { mutableStateOf<com.nova.vpn.android.data.ProfileSnapshot?>(null) }
@@ -998,7 +1062,7 @@ private fun NovaAndroidApp(
                             onCheck = { serverChecks.start(profiles, quick = true) },
                             onChooseBest = { candidates ->
                               if(routingDocument.active.settings.multiServer!=null)page=Page.Routing
-                              else if (runCatching { AutoServerSettingsStore.pin(context) }.isSuccess) {
+                              else {
                                 val request = VpnUserRequests.gate.begin()
                                 serverChecks.start(candidates) { best ->
                                     val current = profiles.firstOrNull { it.id == best.id && it.configurationKey() == best.configurationKey() }
@@ -1006,7 +1070,7 @@ private fun NovaAndroidApp(
                                             selectManualProfile(current.id)
                                     }
                                 }
-                              } else profileError = "Не удалось закрепить ручной выбор сервера."
+                              }
                             },
                             onCancelCheck = { serverChecks.cancel() },
                             onConnect = ::connectSelectedServer,
@@ -1155,9 +1219,28 @@ private fun NovaAndroidApp(
           }
         }
 
-        if (showImport) {
+        pendingReconnect?.let { decide ->
+            AlertDialog(onDismissRequest = { decide(false) },
+                title = { Text("Переподключить VPN?") },
+                text = { Text("Новые правила или сервер применятся после переподключения. Связь может ненадолго прерваться.") },
+                confirmButton = { TextButton(onClick = { decide(true) }) { Text("Применить") } },
+                dismissButton = { TextButton(onClick = { decide(false) }) { Text("Отмена") } })
+        }
+        val pendingReview = review
+        if (pendingReview != null) {
+            AlertDialog(onDismissRequest = { pendingReview.second.complete(false) },
+                title = { Text("Проверка импорта") },
+                text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(pendingReview.first.describe())
+                    if (importRecipient(importText) != null)
+                        Text("Совпадающие записи подписки обновятся. При полном ответе отсутствующие серверы могут быть исключены из подписки.")
+                    Text("Действующее подключение не переключится.")
+                } },
+                confirmButton = { TextButton(onClick = { pendingReview.second.complete(true) }) { Text("Сохранить") } },
+                dismissButton = { TextButton(onClick = { pendingReview.second.complete(false) }) { Text("Назад") } })
+        } else if (showImport) {
             AlertDialog(
-                onDismissRequest = { if (!importing) showImport = false },
+                onDismissRequest = { cancelImport() },
                 title = { Text("Добавить конфигурацию") },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1190,6 +1273,9 @@ private fun NovaAndroidApp(
                         )
                         importError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
                         if (importText.trim().startsWith("https://", ignoreCase = true)) {
+                            val recipient = remember(importText) { importRecipient(importText) }
+                            Text(if (recipient == null) "Проверьте адрес подписки" else
+                                "Получатель запроса и привязанного ID, если настроен — $recipient", fontSize = 12.sp)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 androidx.compose.material3.Checkbox(
                                     checked = sendSubscriptionDeviceId,
@@ -1207,10 +1293,13 @@ private fun NovaAndroidApp(
                         importing = true
                         val rawImport = importText
                         val importGeneration = ProfileVault.replacementGeneration
-                        scope.launch {
+                        val sendId = sendSubscriptionDeviceId
+                        readingImport = scope.launch {
+                          try {
                             runCatching {
+                                if (rawImport.trim().startsWith("https://",true)) require(importRecipient(rawImport) != null)
                                 val source = withContext(Dispatchers.IO) {
-                                    val deviceId = if (sendSubscriptionDeviceId && rawImport.trim().startsWith("https://", true))
+                                    val deviceId = if (sendId && rawImport.trim().startsWith("https://", true))
                                         com.nova.vpn.android.data.SubscriptionDeviceIdentity(context).forUrl(rawImport) else null
                                     if (rawImport.trim().startsWith("https://", true)) {
                                         val identity = com.nova.vpn.android.data.IdentityVault(context).load().forUrl(rawImport.trim())
@@ -1222,15 +1311,35 @@ private fun NovaAndroidApp(
                                 val incoming = report.profiles.map { profile ->
                                     if (rawImport.trim().startsWith("https://", true)) profile.copy(subscriptionUrl = rawImport.trim()) else profile
                                 }
+                                val revision = ProfileVault.changes.value
+                                val summary = try {
+                                    withContext(Dispatchers.IO) { ImportSummary.from(vault.loadSnapshot().profiles, report) }
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    importError = "Не удалось сверить серверы с каталогом. Ничего не сохранено."
+                                    return@launch
+                                }
+                                val answer = kotlinx.coroutines.CompletableDeferred<Boolean>()
+                                review = summary to answer
+                                val accepted = answer.await()
+                                review = null
+                                if (!accepted) return@launch
+                                savingImport = true
                                 var merged = profiles
                                 runCatching {
                                     withContext(Dispatchers.IO) {
-                                        merged = if (rawImport.trim().startsWith("https://", true)) {
-                                            val state = com.nova.vpn.android.data.SubscriptionRepository(context)
-                                                .importReport(rawImport.trim(), sendSubscriptionDeviceId, report, importGeneration)
-                                            SubscriptionScheduling.request(context, state.subscriptions)
-                                            state.profiles
-                                        } else vault.updateSnapshot(importGeneration) { current -> current.importManual(incoming) }.profiles
+                                      synchronized(ProfileVault.lock) {
+                                        if (revision != ProfileVault.changes.value) throw ProfileVault.ReplacementSupersededException()
+                                        if (rawImport.trim().startsWith("https://", true)) {
+                                            com.nova.vpn.android.data.SubscriptionRepository(context)
+                                                .importReport(rawImport.trim(), sendId, report, importGeneration)
+                                        } else vault.updateSnapshot(importGeneration) { current -> current.importManual(incoming) }
+                                      }.also { saved ->
+                                          merged = saved.profiles
+                                          if (importRecipient(rawImport) != null)
+                                              runCatching { SubscriptionScheduling.request(context, saved.subscriptions) }
+                                      }
                                     }
                                 }.onSuccess saved@{
                                     if (ProfileVault.replacementGeneration != importGeneration) {
@@ -1251,23 +1360,27 @@ private fun NovaAndroidApp(
                                     }
                                     showImport = false
                                     importText = ""
-                                    profileError = if (report.warnings.isEmpty()) null else
-                                        "Получено серверов: ${incoming.size}. Замечаний: ${report.warnings.size}.\n" + report.warnings.take(8).joinToString("\n")
-                                    Toast.makeText(context, "Получено серверов: ${incoming.size}" +
-                                        if (report.warnings.isEmpty()) "" else "; есть пропуски — подробности на странице серверов", Toast.LENGTH_LONG).show()
+                                    profileError = if (report.warnings.isEmpty()) null else summary.describe()
+                                    Toast.makeText(context, "Сохранено · в каталоге ${merged.count { !it.retiredFromSubscription }} · повторов в источнике ${summary.received - summary.distinct}", Toast.LENGTH_LONG).show()
                                 }.onFailure {
                                     importError = if (it is ProfileVault.ReplacementSupersededException)
                                         "Импорт отменён: каталог конфигов был заменён. Повторите импорт."
                                     else "Не удалось безопасно сохранить профили. Проверьте свободное место и блокировку экрана устройства."
                                 }
                             }.onFailure { error ->
-                                importError = error.message?.take(180) ?: "Не удалось прочитать конфигурацию."
+                                if (error is kotlinx.coroutines.CancellationException) throw error
+                                importError = if (error is java.net.SocketTimeoutException) "Сервер подписки не ответил вовремя. Повторите позже."
+                                    else "Не удалось прочитать конфигурацию. Проверьте адрес, формат и доступность источника."
                             }
+                          } finally {
+                            review = null
+                            savingImport = false
                             importing = false
+                          }
                         }
-                    }) { Text(if (importing) "Импорт…" else "Импортировать") }
+                    }) { Text(if (savingImport) "Сохранение…" else if (importing) "Проверка…" else "Проверить") }
                 },
-                dismissButton = { TextButton(enabled = !importing, onClick = { showImport = false }) { Text("Отмена") } }
+                dismissButton = { TextButton(enabled = !savingImport, onClick = { cancelImport() }) { Text("Отмена") } }
             )
         }
 

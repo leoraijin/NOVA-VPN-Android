@@ -16,6 +16,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.nova.vpn.android.data.AppPreferencesStore
@@ -149,17 +151,20 @@ internal fun ServersPage(
             searchIndex?.filter(query, favoritesOnly, ServerSort.valueOf(sortName)) ?: grouped
         }
     }
-    val emptyWindows = profiles.isEmpty() && LocalDesignPreset.current == com.nova.vpn.android.data.DesignStyle.WINDOWS_11
+    val compactStyle = LocalDesignPreset.current == com.nova.vpn.android.data.DesignStyle.WINDOWS_11 ||
+        LocalDesignPreset.current == com.nova.vpn.android.data.DesignStyle.MATERIAL_YOU
+    val emptyModern = profiles.isEmpty() && compactStyle
     var details by rememberSaveable { mutableStateOf(false) }
     var libraryMenuOpen by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-            if(!emptyWindows) TextButton(onClick=onAdd){Text("Добавить")}
-            if(!emptyWindows) TextButton(onClick={details=!details}){Text(if(details) "Список" else "Подробнее")}
+            if(!emptyModern) TextButton(onClick=onAdd){Text("Добавить")}
+            if(!emptyModern) TextButton(onClick={details=!details}){Text(if(details) "Список" else
+                if (compactStyle && androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.5f) "Детали" else "Подробнее")}
             Spacer(Modifier.weight(1f))
             IconButton(onClick = { libraryMenuOpen = true }) { Icon(Icons.Rounded.MoreVert,contentDescription="Меню") }
         }
-        if(!details && !emptyWindows) OutlinedTextField(query,{query=it},label={Text("Поиск серверов")},singleLine=true,modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp))
+        if(!details && !emptyModern) OutlinedTextField(query,{query=it},label={Text("Поиск серверов")},singleLine=true,modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp))
         if (!details && (query.isNotBlank() || favoritesOnly || effective != null) &&
             (LocalDesignPreset.current == com.nova.vpn.android.data.DesignStyle.MATERIAL_YOU ||
              LocalDesignPreset.current == com.nova.vpn.android.data.DesignStyle.WINDOWS_11)) {
@@ -294,7 +299,8 @@ internal fun ServersPage(
                                                     style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                         }
-                                        IconToggleButton(checked=server.userSettings.favorite,onCheckedChange={onToggleFavorite(server.id)}) {
+                                        IconToggleButton(checked=server.userSettings.favorite,onCheckedChange={onToggleFavorite(server.id)},
+                                            modifier=Modifier.semantics { contentDescription = "Избранное · $title" }) {
                                             Text(if(server.userSettings.favorite)"★" else "☆",style=MaterialTheme.typography.titleLarge)
                                         }
                                         Box {
