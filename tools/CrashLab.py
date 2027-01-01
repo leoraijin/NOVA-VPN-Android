@@ -53,6 +53,41 @@ def lockdown():
     assert adb('settings','get','secure','always_on_vpn_app')==pkg
     assert adb('settings','get','secure','always_on_vpn_lockdown')=='1'
     print('PASS: Android Settings enabled always-on + lockdown')
+def sample():
+    cmd = (f"cat /proc/uptime; pidof {pkg} || echo absent; "
+           "ip -o link show | grep -E '^[0-9]+: tun[0-9]+:' | wc -l; "
+           f"dumpsys activity services {pkg} | grep -E 'ServiceRecord.*NovaVpnService' | wc -l; "
+           "cat /proc/uptime")
+    a,pid,tun,service,b=adb(cmd).splitlines()
+    return int(1000*float(a.split()[0])),pid,int(tun),int(service),int(1000*float(b.split()[0]))
+def observe():
+    while not done.is_set():
+        try:
+            row=sample()
+            samples.append(row)
+        except Exception as error:
+            print('HOLD sampler error',type(error).__name__)
+            return
+        done.wait(.08)
+def check_window():
+    lines=adb('logcat','-d','-v','raw','-s','NovaCrashLab:I').splitlines()
+    marks=[list(map(int,l.split()[1:])) for l in lines if l.startswith('window ')]
+    death=[list(map(int,l.split()[1:])) for l in lines if l.startswith('cut ')]
+    assert len(death)==1 and len(marks)==16, (len(death),len(marks))
+    cut,pid=death[0]
+    start,end=marks[0][0],marks[-1][0]
+    assert cut<start<end
+    pre=[r for r in samples if r[4]<=cut and r[1]==str(pid) and r[2]>0 and r[3]>0]
+    span=[r for r in samples if r[4]>=start and r[0]<=end]
+    print('cut ms/PID',cut,pid,'last active',pre[-1:], 'window ms',start,end, 'observations',len(span))
+    print('ms, PID, tunCount, serviceRecords, ms',span)
+    print('guest elapsed ms, attempt, VPN transport, callbacks observed',marks)
+    assert pre and len(span)>=3 and all(r[1]!=str(pid) and r[2]==0 for r in span)
+    assert all(v==0 and cb==0 for _,_,v,cb in marks)
+    assert [i for _,i,_,_ in marks]==list(range(16))
+    assert max(b[0]-a[0] for a,b in zip(span,span[1:]))<1200
+    assert span[0][0]-start<600 and end-span[-1][4]<600
+    print('PASS sampled TUN absent and no VPN transport during probes; restarted process samples',sum(r[1]!='absent' for r in span))
 def probe(block):
     before=counts.copy()
     phase="2" if block else "1"
@@ -94,12 +129,16 @@ try:
     lockdown(); locked=True
 except Exception as error:
     print('HOLD Android lockdown setup',type(error).__name__)
+samples=[];done=threading.Event();watch=threading.Thread(target=observe,daemon=True);watch.start()
 instrument('cut')
 try:
     if locked:
         assert adb('settings','get','secure','always_on_vpn_lockdown')=='1'
         probe(True)
+        done.set();watch.join(5)
+        check_window()
         print('PASS post-crash lockdown, independent UID')
 finally:
+    done.set()
     instrument('resume')
 assert locked and control

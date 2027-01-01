@@ -6,6 +6,15 @@ import android.widget.TextView;
 
 // Independent .test UID, only on the synthetic emulator. No binding to a physical network.
 public class CrashProbeActivity extends Activity {
+    private void mark(android.net.ConnectivityManager cm,int number,java.util.concurrent.atomic.AtomicInteger seen){
+        if(getIntent().getIntExtra("phase",0)!=2) return;
+        int vpn=0;
+        for(android.net.Network n: cm.getAllNetworks()){
+            android.net.NetworkCapabilities c=cm.getNetworkCapabilities(n);
+            if(c!=null && c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) vpn++;
+        }
+        android.util.Log.i("NovaCrashLab","window "+android.os.SystemClock.elapsedRealtime()+" "+number+" "+vpn+" "+seen.get());
+    }
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         if (!getPackageName().equals("com.nova.vpn.android.usbtest.completionpreview.test")
@@ -14,8 +23,17 @@ public class CrashProbeActivity extends Activity {
         }
         TextView view=new TextView(this); setContentView(view);
         new Thread(()->{
+            android.net.ConnectivityManager cm=getSystemService(android.net.ConnectivityManager.class);
+            java.util.concurrent.atomic.AtomicInteger seen=new java.util.concurrent.atomic.AtomicInteger();
+            android.net.ConnectivityManager.NetworkCallback listener=new android.net.ConnectivityManager.NetworkCallback(){
+                @Override public void onAvailable(android.net.Network network){seen.incrementAndGet();}
+            };
+            cm.registerNetworkCallback(new android.net.NetworkRequest.Builder()
+                .removeCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                .addTransportType(android.net.NetworkCapabilities.TRANSPORT_VPN).build(),listener);
             int connections=0, datagrams=0;
             for(int i=0;i<8;i++){
+                mark(cm,i*2,seen);
                 try(Socket s=new Socket()){
                     s.connect(new InetSocketAddress("10.0.2.2",18193),350);
                     s.setSoTimeout(1800);s.getOutputStream().write(65);
@@ -28,8 +46,10 @@ public class CrashProbeActivity extends Activity {
                     sock.receive(reply);
                     if(reply.getLength()==1 && reply.getData()[0]==66) datagrams++;
                 }catch(Exception e){android.util.Log.i("NovaCrashLab",e.getClass().getSimpleName());}
-                android.os.SystemClock.sleep(120);
+                mark(cm,i*2+1,seen);
+                android.os.SystemClock.sleep(260);
             }
+            cm.unregisterNetworkCallback(listener);
             String text="attempts=8 tcp="+connections+" udp="+datagrams;
             android.util.Log.i("NovaCrashLab",getIntent().getIntExtra("phase",0)+" "+text); runOnUiThread(()->view.setText(text));
         }).start();
