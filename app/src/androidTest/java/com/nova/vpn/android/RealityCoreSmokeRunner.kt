@@ -693,7 +693,7 @@ class RealityCoreSmokeRunner : Instrumentation() {
                             val exitUuid=ByteArray(16);input.readFully(exitUuid)
                             val exitKey=exitUuid.joinToString(""){"%02x".format(it.toInt() and 255)}
                             input.readFully(ByteArray(input.readUnsignedByte()))
-                            val vlessCommand=input.readUnsignedByte();check(vlessCommand==1 || (multiUdpOnly && vlessCommand==2) || ((multiXudpOnly || multiQuicOnly) && vlessCommand==3))
+                            val vlessCommand=input.readUnsignedByte();check(vlessCommand==1 || (processPhase!=null && vlessCommand in 2..3) || (multiUdpOnly && vlessCommand==2) || ((multiXudpOnly || multiQuicOnly) && vlessCommand==3))
                             if(vlessCommand==3 && multiQuicOnly) {
                                 check(exitKey==if(endpoint===listener)"11111111111141118111111111111111" else "22222222222242228222222222222222") {"QUIC UUID/endpoint pair differs"}
                                 quicActive.incrementAndGet()
@@ -713,6 +713,17 @@ class RealityCoreSmokeRunner : Instrumentation() {
                                     check(frame.readUnsignedShort()==0 && frame.readUnsignedByte()==(if(index==0)1 else 2) && frame.readUnsignedByte()==1 && frame.readUnsignedByte()==2)
                                     val port=frame.readUnsignedShort();val family=frame.readUnsignedByte()
                                     val address=ByteArray(when(family){1->4;3->16;else->error("XUDP fixture requires resolved address")});frame.readFully(address)
+                                    if(processPhase != null && port==18193) {
+                                        check(endpoint===secondListener && exitKey=="22222222222242228222222222222222")
+                                        check(frame.available()==0 && family==1 && address.contentEquals(byteArrayOf(10,0,2,2)))
+                                        check(input.readUnsignedShort()==1 && input.readUnsignedByte()==66)
+                                        android.util.Log.i("NovaCrashLab","exit2 udp "+android.os.SystemClock.elapsedRealtime())
+                                        java.io.DataOutputStream(socket.getOutputStream()).apply {
+                                            write(byteArrayOf(0,0))
+                                            writeShort(4);writeShort(0);writeByte(2);writeByte(1);writeShort(1);writeByte(85);flush()
+                                        }
+                                        return@peerUse
+                                    }
                                     check(frame.available()==0 && port==4433 && (family==1 && address.contentEquals(byteArrayOf(198.toByte(),51,100,7)) || family==3 && address.contentEquals(java.net.InetAddress.getByName("2001:db8::7").address)))
                                     val size=input.readUnsignedShort();check(size==14)
                                     val payload=ByteArray(size);input.readFully(payload)
@@ -742,6 +753,20 @@ class RealityCoreSmokeRunner : Instrumentation() {
                             input.readFully(destination)
                             if(multiDirectTraceOnly && type==1 && destination.contentEquals(byteArrayOf(1,1,1,1)) && destinationPort==443)traceExitPackets.computeIfAbsent(exitKey){AtomicInteger()}.incrementAndGet()
                             socket.getOutputStream().write(byteArrayOf(0, 0))
+                            if(processPhase != null && destinationPort==18193) {
+                                check(type==1 && destination.contentEquals(byteArrayOf(10,0,2,2)))
+                                check(endpoint===secondListener && exitKey=="22222222222242228222222222222222")
+                                if(vlessCommand==2) check(input.readUnsignedShort()==1)
+                                check(input.readUnsignedByte()==if(vlessCommand==1)65 else 66)
+                                val kind=if(vlessCommand==1)"tcp" else "udp"
+                                android.util.Log.i("NovaCrashLab","exit2 "+kind+" "+android.os.SystemClock.elapsedRealtime())
+                                java.io.DataOutputStream(socket.getOutputStream()).apply {
+                                    if(vlessCommand==2)writeShort(1)
+                                    writeByte(if(vlessCommand==1)84 else 85)
+                                    flush()
+                                }
+                                return@peerUse
+                            }
                             if (idleProbeSeconds > 0 && vlessCommand == 1 && destinationPort == 443 &&
                                 type == 1 && destination.contentEquals(byteArrayOf(1, 1, 1, 1))) {
                                 idleProbes.computeIfAbsent(exitKey) { AtomicInteger() }.incrementAndGet()
@@ -1427,6 +1452,7 @@ class RealityCoreSmokeRunner : Instrumentation() {
                             check(routingStore.loadPresets() == before && SelectedProfileStore(context).load() == selection)
                             check(routedClientResult() == "ok" && lastProbeNetworkHandle == tun && count(secondKey)==3)
                             sendStatus(0, Bundle().apply {putString("stream","PASS cancellation before process death\n")})
+                            android.util.Log.i("NovaCrashLab","expectedTun "+tun)
                             val crashAt = android.os.SystemClock.elapsedRealtime() + 3500L
                             context.startActivity(android.content.Intent()
                                 .setClassName(testPackage, "com.nova.vpn.android.CrashProbeActivity")

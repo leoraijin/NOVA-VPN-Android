@@ -44,16 +44,56 @@ public class CrashProbeActivity extends Activity {
         }
         android.util.Log.i("NovaCrashLab","finished "+kind);
     }
+    // Same process, destination and payload as the rapid probes. A direct echo
+    // returns A/B. Only the authenticated second exit returns T/U.
+    private void verifyTunnel(long deadline, boolean tcp) {
+        android.net.ConnectivityManager cm=getSystemService(android.net.ConnectivityManager.class);
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(deadline-now>5000 || deadline<=now) return;
+        android.os.SystemClock.sleep(Math.max(0,deadline-now-1600));
+        String kind=tcp?"tcp":"udp";
+        while(android.os.SystemClock.elapsedRealtime()<deadline){
+            try {
+                InetSocketAddress endpoint=new InetSocketAddress("10.0.2.2",18193);
+                android.net.Network net=cm.getActiveNetwork();
+                android.net.NetworkCapabilities caps=cm.getNetworkCapabilities(net);
+                int marker;
+                if(tcp){
+                    try(Socket s=new Socket()){
+                        s.connect(endpoint,450);
+                        s.setSoTimeout(550);
+                        s.getOutputStream().write(65);
+                        marker=s.getInputStream().read();
+                    }
+                } else {
+                    try(DatagramSocket d=new DatagramSocket()){
+                        d.connect(endpoint);
+                        d.setSoTimeout(550);
+                        d.send(new DatagramPacket(new byte[]{66},1,endpoint));
+                        DatagramPacket reply=new DatagramPacket(new byte[4],4);
+                        d.receive(reply);
+                        marker=reply.getLength()==1?reply.getData()[0]:-1;
+                    }
+                }
+                boolean vpn=caps!=null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)
+                    && net.equals(cm.getActiveNetwork());
+                android.util.Log.i("NovaCrashLab","reply "+kind+" "+android.os.SystemClock.elapsedRealtime()+" "+marker+" "+(vpn?net.getNetworkHandle():0));
+            }catch(java.io.IOException e){android.util.Log.i("NovaCrashLab","control-failure "+kind+" "+e.getClass().getSimpleName());}
+            android.os.SystemClock.sleep(55);
+        }
+    }
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         if (!getPackageName().equals("com.nova.vpn.android.usbtest.completionpreview.test")
                 || !("ranchu".equals(android.os.Build.HARDWARE) || "goldfish".equals(android.os.Build.HARDWARE))) {
             finish(); return;
         }
+        android.util.Log.i("NovaCrashLab","probeUid "+getIntent().getIntExtra("phase",0)+" "+android.os.Process.myUid());
         if(getIntent().getIntExtra("phase",0)==3){
             long deadline=getIntent().getLongExtra("edgeAt",0);
             java.util.concurrent.atomic.AtomicInteger unfinished=new java.util.concurrent.atomic.AtomicInteger(2);
             for(boolean tcp:new boolean[]{true,false}){
+                new Thread(()->verifyTunnel(deadline,tcp)).start();
                 new Thread(()->{
                     try { edge(deadline,tcp); }
                     finally {

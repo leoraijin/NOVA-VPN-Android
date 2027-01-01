@@ -89,6 +89,22 @@ def check_window():
     assert max(b[0]-a[0] for a,b in zip(span,span[1:]))<1200
     assert span[0][0]-start<600 and end-span[-1][4]<600
     print('PASS sampled TUN absent and no VPN transport during probes; restarted process samples',sum(r[1]!='absent' for r in span))
+def active_control():
+    lines=adb('logcat','-d','-v','raw','-s','NovaCrashLab:I').splitlines()
+    death,=[int(l.split()[1]) for l in lines if l.startswith('cut ')]
+    tun,=[int(l.split()[1]) for l in lines if l.startswith('expectedTun ')]
+    ids=[l.split()[1:] for l in lines if l.startswith('probeUid ')]
+    print('Independent UID phases',ids)
+    assert tun>0 and {p for p,u in ids}=={'1','2','3'} and len({u for p,u in ids})==1
+    for kind,marker in [('tcp',84),('udp',85)]:
+        received=[int(l.split()[2])-death for l in lines if l.startswith('exit2 '+kind+' ')]
+        replies=[tuple(map(int,l.split()[2:])) for l in lines if l.startswith('reply '+kind+' ')]
+        valid=[t-death for t,m,n in replies if m==marker and n==tun and t<death]
+        print('Active control',kind,'second exit receipts',len(received),'last ms',received[-3:],
+              'validated responses',len(valid),'last ms',valid[-3:],'errors',sum(l.startswith('control-failure '+kind) for l in lines))
+        assert valid and received and -450<=valid[-1]<0 and -450<=received[-1]<=0
+        assert all(m==marker for t,m,n in replies if t<death)
+    print('PASS same UID active VPN-2 round trips under lockdown immediately before crash')
 def early_window(before):
     time.sleep(1.65)
     lines=adb('logcat','-d','-v','raw','-s','NovaCrashLab:I').splitlines()
@@ -148,6 +164,7 @@ try:
 except Exception as error:
     print('HOLD Android lockdown setup',type(error).__name__)
 samples=[];done=threading.Event();watch=threading.Thread(target=observe,daemon=True);watch.start()
+assert locked and control and adb('settings','get','secure','always_on_vpn_lockdown')=='1'
 baseline=counts.copy()
 instrument('cut')
 try:
@@ -158,6 +175,7 @@ try:
         assert counts==baseline
         done.set();watch.join(5)
         check_window()
+        active_control()
         print('PASS post-crash lockdown, independent UID')
 finally:
     done.set()
