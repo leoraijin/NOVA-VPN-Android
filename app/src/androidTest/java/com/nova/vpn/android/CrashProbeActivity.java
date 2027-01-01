@@ -1,0 +1,37 @@
+package com.nova.vpn.android;
+import android.app.Activity;
+import android.os.Bundle;
+import java.net.*;
+import android.widget.TextView;
+
+// Independent .test UID, only on the synthetic emulator. No binding to a physical network.
+public class CrashProbeActivity extends Activity {
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        if (!getPackageName().equals("com.nova.vpn.android.usbtest.completionpreview.test")
+                || !android.os.Build.FINGERPRINT.contains("generic") && !android.os.Build.MODEL.contains("sdk")) {
+            finish(); return;
+        }
+        TextView view=new TextView(this); setContentView(view);
+        new Thread(()->{
+            int connections=0, datagrams=0;
+            for(int i=0;i<8;i++){
+                try(Socket s=new Socket()){
+                    s.connect(new InetSocketAddress("10.0.2.2",18193),350);
+                    s.setSoTimeout(350);s.getOutputStream().write(65);
+                    if(s.getInputStream().read()==65) connections++;
+                } catch(Exception ignored){}
+                try(DatagramSocket sock=new DatagramSocket()){
+                    sock.setSoTimeout(350);
+                    sock.send(new DatagramPacket(new byte[]{66},1,InetAddress.getByName("10.0.2.2"),18193));
+                    DatagramPacket reply=new DatagramPacket(new byte[4],4);
+                    sock.receive(reply);
+                    if(reply.getLength()==1 && reply.getData()[0]==66) datagrams++;
+                }catch(Exception ignored){}
+                android.os.SystemClock.sleep(120);
+            }
+            String text="attempts=8 tcp="+connections+" udp="+datagrams;
+            runOnUiThread(()->view.setText(text));
+        }).start();
+    }
+}

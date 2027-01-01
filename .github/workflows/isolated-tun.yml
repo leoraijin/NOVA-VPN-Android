@@ -65,62 +65,10 @@ jobs:
           test "${#tests[@]}" = 1
           adb install -g "${tests[0]}"
           adb shell appops set com.nova.vpn.android.usbtest.completionpreview ACTIVATE_VPN allow
-      - name: Synthetic TUN only on the emulator
-        run: |
-          set -euo pipefail
-          pkg=com.nova.vpn.android.usbtest.completionpreview
-          # The Android emulator exposes this VM's loopback at 10.0.2.2.
-          python3 -u - > "$RUNNER_TEMP/echo-receipt" <<'PY' &
-          import socketserver
-          class TestPeer(socketserver.StreamRequestHandler):
-              def handle(self):
-                  self.connection.settimeout(4)
-                  data = self.rfile.read(len(b"nova-tun-smoke"))
-                  if data == b"nova-tun-smoke":
-                      print("direct")
-                      self.wfile.write(data)
-          with socketserver.ThreadingTCPServer(("127.0.0.1",18091),TestPeer) as peer:
-              print("ready")
-              peer.serve_forever()
-          PY
-          echo_pid=$!
-          trap 'kill "$echo_pid" || true' EXIT
-          sleep 1
-          grep -Fxq ready "$RUNNER_TEMP/echo-receipt"
-          failures=0
-          for probe in primaryDnsFailureOnly russianDomainsOnly; do
-            log="$RUNNER_TEMP/$probe.log"
-            timeout 240 adb shell am instrument -w -r -e multiExitOnly true -e isolatedEngine SING_BOX -e "$probe" true "$pkg.test/com.nova.vpn.android.RealityCoreSmokeRunner" > "$log" || failures=1
-            if grep -Fq 'Isolated SING_BOX routing smoke passed' "$log" && grep -Fq 'INSTRUMENTATION_CODE: -1' "$log"; then
-              echo "PASS: $probe"
-            else
-              echo "FAIL: $probe"
-              grep -E 'Exception|Error|at com.nova|INSTRUMENTATION_CODE:' "$log" | cut -c 1-240 | head -15 || true
-              failures=1
-            fi
-          done
-          direct=$(grep -cx direct "$RUNNER_TEMP/echo-receipt" || true)
-          echo "Loopback direct echo receipts: $direct"
-          test "$direct" = 2
-          exit "$failures"
-      - name: Runtime font, keyboard, scrolling and service availability
+      - name: Process loss, control, Android lockdown and reconstruction
+        timeout-minutes: 9
+        run: python3 -u tools/CrashLab.py
+      - name: Runtime accessibility semantics in all styles
         if: always()
-        run: |
-          set -euo pipefail
-          pkg=com.nova.vpn.android.usbtest.completionpreview
-          adb shell pm list packages | grep -i talkback || echo "TalkBack absent"
-          adb shell am force-stop "$pkg"
-          adb shell am start -W -n "$pkg/com.nova.vpn.android.MainActivity"
-          for scale in 1.0 1.3 2.0; do
-            adb shell settings put system font_scale "$scale"
-            sleep 4
-            adb shell input keyevent TAB
-            adb shell uiautomator dump /sdcard/qa.xml
-            adb exec-out cat /sdcard/qa.xml > "$RUNNER_TEMP/qa.xml"
-            grep -q 'Настройки' "$RUNNER_TEMP/qa.xml"
-            grep -q 'Серверы' "$RUNNER_TEMP/qa.xml"
-            grep -q 'focused="true"' "$RUNNER_TEMP/qa.xml"
-            adb shell input swipe 500 1450 500 340 350
-            adb shell input keyevent TAB
-            echo "PASS: reachable navigation and keyboard focus scale=$scale"
-          done
+        timeout-minutes: 10
+        run: python3 -u tools/ThemeLab.py

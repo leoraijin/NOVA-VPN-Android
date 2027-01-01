@@ -108,8 +108,12 @@ class RealityCoreSmokeRunner : Instrumentation() {
     private var serverLibraryFontScale: Float? = null
     private var serverLibraryTheme = ThemeMode.DARK
     private var diagnosticsTheme = ThemeMode.LIGHT
+    private var labStyle: String? = null
+    private var labMode: String? = null
     private var dualUiSeed = false
     override fun onCreate(arguments: Bundle?) {
+        labStyle = arguments?.getString("testStyle")
+        labMode = arguments?.getString("testMode")
         dualUiSeed = arguments?.getString("dualUiSeed") == "true"
         multiQuarantineOnly=arguments?.getString("multiQuarantineOnly")=="true"
         multiTuicQuarantineOnly=arguments?.getString("multiTuicQuarantineOnly")=="true"
@@ -198,7 +202,7 @@ class RealityCoreSmokeRunner : Instrumentation() {
         check(recoveryCycles in 1..30 && (recoveryOnly || recoveryCycles == 2))
         isolatedEngine = arguments?.getString("isolatedEngine")?.let { VpnEngine.valueOf(it) }
         check(isolatedEngine == null || recoveryOnly || bypassVisibilityOnly ||
-            ((multiSystemDirectOnly || primaryDnsFailureOnly || russianDomainsOnly) && isolatedEngine == VpnEngine.SING_BOX) ||
+            ((multiSystemDirectOnly || primaryDnsFailureOnly || russianDomainsOnly || multiProcessPhase != null) && isolatedEngine == VpnEngine.SING_BOX) ||
             (BuildConfig.REALITY_DUAL_SMOKE && multiExitOnly && isolatedEngine == VpnEngine.REALITY_CORE))
         liveReloadOnly = arguments?.getString("liveReloadOnly") == "true"
         allowWifiToggle = arguments?.getString("allowWifiToggle") == "true"
@@ -246,6 +250,17 @@ class RealityCoreSmokeRunner : Instrumentation() {
         super.onCreate(arguments); start()
     }
     override fun onStart() {
+        if (labStyle != null) {
+            check(targetContext.packageName == "com.nova.vpn.android.usbtest.completionpreview")
+            val prefs = AppPreferencesStore(targetContext)
+            val requested = Appearance(DesignStyle.valueOf(labStyle!!), ThemeMode.valueOf(labMode!!))
+            prefs.dismissTutorial()
+            prefs.setUpdateChecksEnabled(false)
+            prefs.setAppearance(requested)
+            check(prefs.appearance(false) == requested)
+            finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "Appearance ready") })
+            return
+        }
         if (dualUiSeed) {
             val result = Bundle()
             try {
@@ -1402,6 +1417,16 @@ class RealityCoreSmokeRunner : Instrumentation() {
                                 it.write(receipt.toString().toByteArray(Charsets.UTF_8))
                                 it.fd.sync()
                             }
+                            val before = routingStore.loadPresets()
+                            val selection = SelectedProfileStore(context).load()
+                            val stale = VpnUserRequests.gate.begin()
+                            routingStore.stage(preset, stale, settings=settings.copy(multiServer=requireNotNull(settings.multiServer).copy(revision=102)), selection=RoutingSelectionChange(second.id))
+                            VpnUserRequests.gate.begin()
+                            routingStore.cancelPending(stale)
+                            check(!VpnUserRequests.start(context, prepared, stale))
+                            check(routingStore.loadPresets() == before && SelectedProfileStore(context).load() == selection)
+                            check(routedClientResult() == "ok" && lastProbeNetworkHandle == tun && count(secondKey)==3)
+                            sendStatus(0, Bundle().apply {putString("stream","PASS cancellation before process death\n")})
                             android.os.Process.killProcess(pid)
                             error("Physical process cut failed")
                         }
